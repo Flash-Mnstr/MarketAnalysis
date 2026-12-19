@@ -29,7 +29,15 @@
         <span class="sr-only" data-text="spreads.search"></span>
         <input id="sp-q" type="search">
       </label>
+      <div class="presets" role="group" aria-labelledby="sp-presets-label">
+        <span id="sp-presets-label" data-text="spreads.recommended"></span>
+        <button type="button" class="preset" data-preset="divine"></button>
+        <button type="button" class="preset" data-preset="chaos"></button>
+      </div>
       <div class="filters compact">
+        <label class="wide"><span data-text="spreads.payWith"></span>
+          <select id="sp-pay"></select>
+        </label>
         <label class="wide"><span data-text="spreads.category"></span>
           <select id="sp-cat"></select>
         </label>

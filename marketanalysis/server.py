@@ -80,12 +80,17 @@ class App:
         cat = q.get("cat", [""])[0]
         if cat and cat not in sources.CATEGORY_KEYS:
             raise ValueError("unknown category")
+        pay = q.get("pay", [""])[0]  # only pairs traded against this hub currency
+        if pay and pay not in sources.HUBS:
+            raise ValueError("pay must be Divine, Exalted or Chaos")
         names = self.names()
         res = []
         counts = dict.fromkeys(sources.CATEGORY_KEYS, 0)
         for p in stats:
             hn, ln = _name(names, p["hi"]), _name(names, p["lo"])
             if search and search not in hn.lower() and search not in ln.lower():
+                continue
+            if pay and pay not in (p["hi"], p["lo"]):
                 continue
             rt = _round_trip_gold(names, val, [p["hi"], p["lo"]])
             p = {**p, "gold_rt": rt, "gold_per_div": rt / p["edge"] if rt is not None and p["edge"] else None}
