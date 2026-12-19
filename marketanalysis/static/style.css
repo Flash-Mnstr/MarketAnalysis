@@ -63,6 +63,7 @@ button.ghost { background: none; color: var(--accent); border-color: var(--accen
 }
 .detail-pane { flex: 999 1 520px; min-width: 0; padding: 20px 24px; }
 .page { max-width: 1240px; padding: 20px 24px; }
+#tab-flips { max-width: none; } /* My flips uses the whole window: its table is wide */
 .page h1 { font-size: 20px; margin: 0 0 4px; }
 .intro { font-size: 15px; margin: 0 0 12px; color: var(--text-2); }
 
@@ -178,8 +179,9 @@ details.how p { margin: 6px 0; }
 .tile-label { font-size: 12px; color: var(--text-2); }
 .tile-value { font: 600 22px var(--mono); }
 .flip-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.flip-form input { width: 170px; }
-.flip-form input.note { width: 200px; }
+.flip-form input { flex: 1 1 170px; width: auto; min-width: 140px; } /* currency and note boxes grow with the window */
+.flip-form input.note { flex-basis: 200px; }
+.flip-form input.amt { flex: 0 0 90px; min-width: 0; }
 
 footer { padding: 16px 20px; color: var(--text-2); font-size: 12px; border-top: 1px solid var(--border); }
 
