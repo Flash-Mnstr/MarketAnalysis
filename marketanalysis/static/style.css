@@ -241,3 +241,5 @@ input.from-shot { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accen
 .calc-box .copy { padding: 1px 8px; font-size: 11px; }
 .calc-box .copy.done { color: var(--good); border-color: currentColor; }
 #pd-calc-mode { width: auto; }
+.sell-calc { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.sell-calc .calc-out { margin: 0 0 0 12px; flex-direction: row; flex-wrap: wrap; gap: 4px 20px; }
