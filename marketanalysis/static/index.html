@@ -7,177 +7,169 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<!-- All visible wording lives in the TEXT object at the top of app.js. -->
+
 <header class="top">
-  <div class="logo">MARKET/ANALYSIS</div>
+  <div class="logo">Market<b>/</b>Analysis</div>
   <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="spreads" aria-selected="true"></button>
-    <button role="tab" data-tab="triangles"></button>
-    <button role="tab" data-tab="flips"></button>
+    <button type="button" role="tab" data-tab="spreads" aria-selected="true"></button>
+    <button type="button" role="tab" data-tab="triangles" aria-selected="false"></button>
+    <button type="button" role="tab" data-tab="flips" aria-selected="false"></button>
   </nav>
-  <div id="status" class="status" role="status"></div>
-  <button id="refresh" type="button" class="ghost"></button>
+  <div class="status" id="status" aria-live="polite"></div>
+  <button type="button" id="refresh" class="btn"></button>
 </header>
 
 <main>
-  <!-- Opportunities: pair list + details of the chosen pair ------------->
-  <section id="tab-spreads" class="tab split">
-    <aside class="pane list-pane" aria-labelledby="sp-heading">
-      <h1 id="sp-heading" class="sr-only" data-text="tabs.spreads"></h1>
-      <label class="search">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-        <span class="sr-only" data-text="spreads.search"></span>
-        <input id="sp-q" type="search">
-      </label>
-      <div class="presets" role="group" aria-labelledby="sp-presets-label">
-        <span id="sp-presets-label" data-text="spreads.recommended"></span>
-        <button type="button" class="preset" data-preset="divine"></button>
-        <button type="button" class="preset" data-preset="chaos"></button>
+  <!-- Opportunities: filter strip, pair table, order ticket -->
+  <section class="tab view" id="tab-spreads" aria-labelledby="sp-heading">
+    <h2 id="sp-heading" class="sr-only" data-text="tabs.spreads"></h2>
+    <div class="strip">
+      <label class="search"><span class="sr-only" data-text="spreads.search"></span>
+        <input id="sp-q" type="search" autocomplete="off"><kbd>/</kbd></label>
+      <div class="seg" id="sp-presets" role="group"></div>
+      <input type="hidden" id="sp-pay" value="">
+      <label class="field"><span data-text="spreads.category"></span> <select id="sp-cat"></select></label>
+      <label class="field"><span data-text="spreads.window"></span>
+        <select id="sp-hours">
+          <option value="6">6 h</option><option value="12">12 h</option><option value="24" selected>24 h</option>
+          <option value="48">48 h</option><option value="72">72 h</option>
+        </select></label>
+      <label class="field"><span data-text="spreads.minVolShort"></span>
+        <input id="sp-minvol" type="number" min="0" step="0.5" value="1"> <span data-text="spreads.perHour"></span></label>
+      <label class="field gold-field"><span data-text="spreads.budget"></span>
+        <input id="sp-budget" type="number" min="0" step="10" placeholder="any"> <span data-text="spreads.budgetUnit"></span></label>
+      <span class="count" id="sp-count"></span>
+    </div>
+    <div class="desk">
+      <div class="board">
+        <table class="data" id="sp-table">
+          <thead><tr></tr></thead>
+          <tbody id="sp-list"></tbody>
+        </table>
+        <div class="legend" id="sp-legend"></div>
+        <details class="how"><summary data-text="how"></summary><div data-text="spreads.how"></div></details>
       </div>
-      <div class="filters compact">
-        <label class="wide"><span data-text="spreads.payWith"></span>
-          <select id="sp-pay"></select>
-        </label>
-        <label class="wide"><span data-text="spreads.category"></span>
-          <select id="sp-cat"></select>
-        </label>
-        <label><span data-text="spreads.window"></span>
-          <select id="sp-hours">
-            <option value="6">6 hours</option><option value="12">12 hours</option>
-            <option value="24" selected>24 hours</option><option value="48">48 hours</option><option value="72">72 hours</option>
-          </select>
-        </label>
-        <label><span data-text="spreads.minVolShort"></span> <input id="sp-minvol" type="number" min="0" step="0.5" value="1"></label>
-        <label class="wide"><span data-text="spreads.maxGold"></span> <span class="with-unit"><input id="sp-maxgold" type="number" min="0" step="10" placeholder="any"> <span class="unit-k">k gold</span></span></label>
-        <label><span data-text="spreads.sortBy"></span>
-          <select id="sp-sort"></select>
-        </label>
-      </div>
-      <div class="list-head"><span data-text="spreads.listPair"></span><span id="sp-metric"></span></div>
-      <div id="sp-list" class="pair-list"></div>
-      <div class="legend-row" id="sp-legend"></div>
-      <details class="how"><summary data-text="how"></summary><div data-text="spreads.how"></div></details>
-    </aside>
 
-    <div class="pane detail-pane">
-      <p id="pd-empty" class="muted" data-text="pair.pick"></p>
-      <div id="pd-body" hidden>
-        <div class="detail-head">
-          <div class="grow">
-            <h2 id="pd-title" class="pd-title"></h2>
-            <div id="pd-sub" class="muted"></div>
+      <aside class="ticket" id="ticket">
+        <p id="pd-empty" class="muted" data-text="pair.pick"></p>
+        <div id="pd-body" hidden>
+          <div class="t-head">
+            <h2 id="pd-title"></h2>
+            <div class="t-sub" id="pd-sub"></div>
+            <div class="t-price">
+              <span class="big" id="pd-now"></span>
+              <span class="muted" id="pd-avg"></span>
+            </div>
           </div>
-          <div class="now">
-            <div id="pd-now-label" class="muted small"></div>
-            <div id="pd-now" class="now-value"></div>
-          </div>
-        </div>
 
-        <section class="card">
-          <div class="card-head">
-            <h3 id="pd-cap-price" class="cap"></h3>
-            <div class="seg" role="group" id="pd-hours-group">
-              <button type="button" data-h="24">24h</button>
-              <button type="button" data-h="48">48h</button>
-              <button type="button" data-h="72" aria-pressed="true">72h</button>
+          <form class="legs" id="pd-calc" autocomplete="off">
+            <div class="legs-head">
+              <select name="mode" id="pd-calc-mode"></select>
+              <input name="amount" type="number" min="1" step="1" value="5" class="inline-in">
+              <span id="pd-calc-amount-unit"></span>
+              <button type="button" class="btn small" id="pd-calc-swap"></button>
+            </div>
+            <div class="legs-prices">
+              <label><span data-text="calc.buyAt"></span>
+                <input name="buy" type="number" min="0" step="any" class="inline-in"></label>
+              <label><span data-text="calc.sellAt"></span>
+                <input name="sell" type="number" min="0" step="any" class="inline-in"></label>
+              <span class="muted small" id="pd-calc-unit"></span>
+              <button type="button" class="btn small" id="pd-calc-reset" data-text="calc.reset"></button>
+            </div>
+            <div id="pd-calc-out"></div>
+          </form>
+
+          <form class="logbar" id="pd-form" autocomplete="off">
+            <span data-text="flips.f1"></span>
+            <input name="spent" type="number" step="any" min="0" required class="inline-in">
+            <span id="pd-form-base"></span>
+            <span data-text="flips.f2"></span>
+            <input name="qty" type="number" step="any" min="0" required class="inline-in">
+            <span id="pd-form-target"></span>
+            <button type="button" class="btn small" id="pd-swap"></button>
+            <button type="submit" class="btn primary"><span data-text="pair.log"></span><kbd>L</kbd></button>
+          </form>
+          <p class="small" id="pd-form-msg" role="status"></p>
+          <div class="shot" id="pd-shot"></div>
+
+          <div class="chart-head">
+            <span class="muted small" id="pd-cap-price"></span>
+            <div class="hours" id="pd-hours-group" role="group">
+              <button type="button" class="btn small" data-h="24" aria-pressed="false">24 h</button>
+              <button type="button" class="btn small" data-h="48" aria-pressed="false">48 h</button>
+              <button type="button" class="btn small" data-h="72" aria-pressed="true">72 h</button>
             </div>
           </div>
           <div class="viz-root">
-            <div class="legend" id="pd-legend"></div>
-            <svg id="pd-price" role="img"></svg>
-            <div class="cap" data-text="pair.volCaption"></div>
-            <svg id="pd-vol" role="img"></svg>
-            <div id="tooltip" class="tooltip" hidden></div>
+            <div class="chart-legend" id="pd-legend"></div>
+            <svg id="pd-price" class="chart" role="img"></svg>
+            <svg id="pd-vol" class="chart" role="img"></svg>
+            <div class="tooltip" id="tooltip" hidden></div>
           </div>
-          <div id="pd-stats" class="stats"></div>
-          <details>
-            <summary data-text="pair.tableView"></summary>
-            <div class="table-wrap">
-              <table id="pd-table" class="data"><thead><tr></tr></thead><tbody></tbody></table>
-            </div>
-          </details>
-        </section>
+          <dl class="facts" id="pd-stats"></dl>
 
-        <div class="detail-cards">
-          <section class="card">
-            <h3 class="card-title" data-text="pair.loopsTitle"></h3>
+          <div class="mini-loops">
+            <h3 data-text="pair.loopsTitle"></h3>
             <div id="pd-loops"></div>
-          </section>
-          <section class="card">
-            <h3 class="card-title" data-text="calc.title"></h3>
-            <form id="pd-calc" class="calc-form" autocomplete="off">
-              <label><select name="mode" id="pd-calc-mode"></select> <input name="amount" type="number" step="any" min="0" class="amt"> <span id="pd-calc-amount-unit"></span></label>
-              <button type="button" id="pd-calc-swap" class="swap" data-text="pair.swap"></button>
-              <label><span data-text="calc.ratio"></span>
-                <input name="bought" type="number" step="any" min="0" class="amt"> <span id="pd-calc-bought-unit"></span>
-                <span class="sep">:</span>
-                <input name="paid" type="number" step="any" min="0" class="amt"> <span id="pd-calc-paid-unit"></span>
-              </label>
-            </form>
-            <div id="pd-calc-out" class="calc-out" role="status"></div>
-          </section>
-          <section class="card">
-            <h3 class="card-title" data-text="pair.log"></h3>
-            <form id="pd-form" class="quick-form" autocomplete="off">
-              <label><span data-text="flips.f1"></span> <input name="spent" type="number" step="any" min="0" required class="amt"> <span id="pd-form-base"></span></label>
-              <button type="button" id="pd-swap" class="swap" data-text="pair.swap"></button>
-              <label><span data-text="flips.f2"></span> <input name="qty" type="number" step="any" min="0" required class="amt"> <span id="pd-form-target"></span></label>
-              <button type="submit" class="primary" data-text="flips.add"></button>
-            </form>
-            <div id="pd-form-msg" class="small" role="status"></div>
-            <div id="pd-shot" class="shot"></div>
-          </section>
+          </div>
+          <details class="how">
+            <summary data-text="pair.tableView"></summary>
+            <div class="table-wrap"><table class="data" id="pd-table"><thead><tr></tr></thead><tbody></tbody></table></div>
+          </details>
         </div>
-      </div>
+      </aside>
     </div>
   </section>
 
-  <!-- Trade loops ----------------------------------------------------->
-  <section id="tab-triangles" class="tab page" hidden>
-    <h1 data-text="tabs.triangles"></h1>
-    <p class="intro" data-text="loops.intro"></p>
-    <div class="filters">
-      <label><span data-text="loops.window"></span>
+  <!-- Trade loops: one row per loop, opens into three orders -->
+  <section class="tab view" id="tab-triangles" hidden>
+    <div class="strip">
+      <label class="field"><span data-text="loops.window"></span>
         <select id="tr-hours">
-          <option value="1">1 hour</option><option value="3">3 hours</option>
-          <option value="6" selected>6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option>
-        </select>
-      </label>
-      <label><span data-text="loops.minVol"></span> <input id="tr-minvol" type="number" min="0" step="0.5" value="20"></label>
-      <label><span data-text="loops.minGap"></span> <input id="tr-mingap" type="number" min="0" step="0.5" value="1"></label>
-      <label><span data-text="loops.maxGap"></span> <input id="tr-maxgap" type="number" min="0" step="5" value="50"></label>
+          <option value="1">1 h</option><option value="3">3 h</option><option value="6" selected>6 h</option>
+          <option value="12">12 h</option><option value="24">24 h</option>
+        </select></label>
+      <label class="field"><span data-text="loops.minVol"></span> <input id="tr-minvol" type="number" min="0" value="20"></label>
+      <label class="field"><span data-text="loops.minGap"></span> <input id="tr-mingap" type="number" min="0" step="0.5" value="1"></label>
+      <label class="field"><span data-text="loops.maxGap"></span> <input id="tr-maxgap" type="number" min="1" step="5" value="50"></label>
+      <label class="field"><span data-text="loops.stake"></span> <input id="tr-stake" type="number" min="0" step="any" value="5"> <span>div</span></label>
+      <span class="count" id="tr-count"></span>
     </div>
-    <details class="how"><summary data-text="how"></summary><div data-text="loops.how"></div></details>
-    <div id="tr-list" class="loops"></div>
+    <div class="ledger">
+      <table class="data" id="tr-table">
+        <thead><tr></tr></thead>
+        <tbody id="tr-list"></tbody>
+      </table>
+      <details class="how"><summary data-text="how"></summary><div data-text="loops.how"></div></details>
+    </div>
   </section>
 
-  <!-- My flips -------------------------------------------------------->
-  <section id="tab-flips" class="tab page" hidden>
-    <h1 data-text="tabs.flips"></h1>
-    <p class="intro" data-text="flips.intro"></p>
-    <div class="tiles">
-      <div class="tile"><div class="tile-label" data-text="flips.real"></div><div class="tile-value" id="fl-real">–</div></div>
-      <div class="tile"><div class="tile-label" data-text="flips.unreal"></div><div class="tile-value" id="fl-unreal">–</div></div>
-      <div class="tile"><div class="tile-label" data-text="flips.open"></div><div class="tile-value" id="fl-open">–</div></div>
-      <div class="tile"><div class="tile-label" data-text="flips.gold"></div><div class="tile-value" id="fl-gold">–</div></div>
-    </div>
-    <div id="fl-shot" class="shot card"></div>
-    <form id="fl-form" class="card flip-form" autocomplete="off">
+  <!-- My flips: tally line, add bar, open flips first -->
+  <section class="tab view" id="tab-flips" hidden>
+    <dl class="tally">
+      <div><dt data-text="flips.real"></dt><dd id="fl-real">–</dd></div>
+      <div><dt data-text="flips.unreal"></dt><dd id="fl-unreal">–</dd></div>
+      <div><dt data-text="flips.open"></dt><dd id="fl-open">–</dd></div>
+      <div><dt data-text="flips.gold"></dt><dd id="fl-gold" class="gold">–</dd></div>
+    </dl>
+    <form class="addbar" id="fl-form" autocomplete="off">
       <span data-text="flips.f1"></span>
-      <input name="spent" type="number" step="any" min="0" required aria-label="amount paid" class="amt">
-      <input name="base" list="item-list" required aria-label="currency paid" placeholder="Divine Orb">
+      <input name="spent" type="number" step="any" min="0" required class="q" aria-label="amount paid">
+      <input name="base" type="text" list="item-list" required placeholder="Divine Orb" aria-label="currency paid">
       <span data-text="flips.f2"></span>
-      <input name="qty" type="number" step="any" min="0" required aria-label="amount bought" class="amt">
-      <input name="target" list="item-list" required aria-label="item bought" placeholder="Exalted Orb">
-      <span class="muted" data-text="flips.f3"></span>
-      <input name="received" type="number" step="any" min="0" aria-label="amount sold back for" class="amt" placeholder="–">
-      <input name="note" maxlength="500" aria-label="note" class="note">
-      <button type="submit" class="primary" data-text="flips.add"></button>
-      <span id="fl-error" class="error" role="alert"></span>
+      <input name="qty" type="number" step="any" min="0" required class="q" aria-label="amount bought">
+      <input name="target" type="text" list="item-list" required placeholder="Exalted Orb" aria-label="item bought">
+      <span data-text="flips.f3short"></span>
+      <input name="received" type="number" step="any" min="0" class="q" placeholder="–" aria-label="amount sold back for">
+      <input name="note" type="text" maxlength="500" class="note">
+      <button type="submit" class="btn primary" data-text="flips.add"></button>
+      <span class="error" id="fl-error" role="alert"></span>
     </form>
+    <div class="shot shot-bar" id="fl-shot"></div>
     <datalist id="item-list"></datalist>
-    <div class="table-wrap">
-      <table id="fl-table" class="data"><thead><tr></tr></thead><tbody></tbody></table>
+    <div class="ledger">
+      <table class="data" id="fl-table"><thead><tr></tr></thead><tbody></tbody></table>
     </div>
   </section>
 </main>
