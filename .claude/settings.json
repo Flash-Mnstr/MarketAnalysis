@@ -12,12 +12,12 @@
       "Bash(git checkout -b *)",
       "Bash(git add *)",
       "Bash(git commit *)",
-      "Bash(git fetch *)",
       "Bash(python3 -m marketanalysis *)",
       "Bash(python3 -m unittest *)",
       "Bash(python3 -m py_compile *)"
     ],
     "ask": [
+      "Bash(git fetch *)",
       "Bash(git push *)",
       "Bash(git merge *)",
       "Bash(git rebase *)",
@@ -30,6 +30,9 @@
     "deny": [
       "Bash(git push --force *)",
       "Bash(git push -f *)",
+      "Bash(git * --output*)",
+      "Bash(git * --upload-pack*)",
+      "Bash(git * --ext-diff*)",
       "Bash(git push --force-with-lease *)",
       "Bash(gh repo delete *)",
       "Bash(rm -rf *)",
