@@ -1,34 +1,29 @@
 # Plan: screenshot upload that fills the My flips form
 
 Status: **design agreed in principle, nothing built yet.** Waiting on a sample screenshot (see Open questions).
-Branch: `feature/image-uploader` (from `feature/friendly-wording` at `f229409`).
+Branch: `feature/image-uploader`, up to date with `main` as of 2026-12-19 (`main` at `f55922f`).
 
 ## Goal
-On the **My flips** tab, pick or drop a PoE2 screenshot. The tool reads the trade from it and pre-fills the
-existing form (`spent`, `base`, `qty`, `target`, optionally `received`). The user always reviews the values
+In the "Log a flip for this pair" card on the Opportunities tab, and on the **My flips** tab, pick or drop a PoE2 screenshot. The tool reads the trade from it and pre-fills the
+form (`spent`, `base`, `qty`, `target`, optionally `received`). The user always reviews the values
 and presses **Add** themselves. Nothing is saved automatically: a misread "1,500" stored as "150" would quietly
 corrupt profit numbers.
 
-## Do this first: the dashboard redesign
-Branch `feature/redesign` (commit `155aac9`) replaces the dashboard layout with design D from the design canvas:
-a pair list on the left and a detail panel on the right, in a dark palette. It touches only
-`marketanalysis/static/*` and `README.md`, and leaves the server alone.
-- Merge `feature/redesign` into `main` first, then bring this branch up to date: `git merge main` or
-  `git rebase main`. This branch only holds this plan file, so that can't conflict.
-- Build the uploader's front end into the **new** layout, not the old one described in "Implementation sketch".
-  Put a drop zone and upload button in the "Log a flip for this pair" card (`#pd-form` in `index.html`) and on
-  the My flips tab (`#fl-form`). The design canvas already shows a dashed "drop a trade screenshot here" zone
-  under the quick form.
-- The server side (`server.py` endpoint and the new `vision.py`) doesn't overlap with the redesign, so it can be
-  built at any time.
-
 ## Where things stand
-- `feature/friendly-wording` holds the player-friendly wording and two security commits:
-  - `6cb1108` hardens the server: Host/Origin checks, JSON-only bodies, amount validation, 64 KB body cap,
-    refresh debounce, cached league lookup, upstream size caps.
-  - `f229409` tightens `.claude/settings.json` git permissions.
-  Both are pushed. No pull request into `main` yet.
-- A security audit found nothing critical or high, and all its findings are fixed.
+Everything below is on `main` and already merged into this branch:
+- **Redesign** (`155aac9`): the dashboard is a split view in a dark palette. **Opportunities** has a pair list on
+  the left and a detail panel on the right: charts, key numbers, loops through the pair, and a quick
+  "Log a flip for this pair" form (`#pd-form` in `index.html`, which logs with base = the pair's `lo`
+  and target = `hi`). The old Price history tab is folded into it. The other tabs are **Trade loops** and
+  **My flips** (full form `#fl-form` with item pickers, plus the flips table). `README.md` has a screenshot.
+- **Security hardening** (`6cb1108`): Host/Origin checks, JSON-only bodies, amount validation (`_amount()`),
+  a 64 KB body cap, refresh debounce, cached league lookup, upstream size caps. A security audit found nothing
+  critical or high, and all its findings are fixed.
+- **Permissions** (`f229409`): `.claude/settings.json` asks before `git fetch` and denies risky git options.
+- The design mockups are on a private design canvas (claude.ai artifact "MarketAnalysis: 3 design directions").
+  Artboard **D** is what was built. It shows a dashed "drop a trade screenshot here" zone under the quick form.
+
+Only this plan file is specific to this branch. No uploader code exists yet.
 
 ## Decision so far
 The recommended approach is **Claude's image API, called from the Python server, and optional.**
@@ -62,10 +57,17 @@ already downloads (store table with icons). That costs 1–2 extra days and brea
      `server.py` for the numbers.
    - Respect the CLAUDE.md politeness rule: one request per upload, no retries in a loop.
 3. **Front end** (`marketanalysis/static/index.html`, `app.js`, `style.css`)
-   - Add a file input and a drop zone above `#fl-form`, plus a thumbnail preview.
+   - **Quick form** (`#pd-form`, Opportunities tab): add the dashed drop zone and a "choose screenshot" button
+     under it, as on artboard D. The pair is already known there, so use the extraction mainly for the amounts,
+     and warn if the screenshot shows different items than the chosen pair.
+   - **My flips** (`#fl-form`): the same control above the form. There the extracted item names fill
+     `base`/`target` too, mapped through `NAME_TO_ID`.
    - Read the file as base64 and send it through the existing `api()` helper, which already adds the JSON
-     Content-Type. Fill the form fields and highlight what was filled. Show low-confidence results as a warning.
-   - Put all new wording in the `TEXT` object at the top of `app.js`, in the same friendly tone.
+     Content-Type. Fill the fields and highlight what was filled, and show low-confidence results as a warning.
+     Never save automatically.
+   - Hide both controls when `/api/status` says extraction is off.
+   - Put all new wording in the `TEXT` object at the top of `app.js`, in the same friendly tone. Style with the
+     existing CSS variables (`--accent`, `--panel`, `--border-strong` and so on in `style.css`).
    - Escape everything with `esc()` before `innerHTML`, as the rest of the file does.
 4. **Optional extra:** list recent PoE2 screenshots from the Steam Deck folder
    `~/.local/share/Steam/userdata/<id>/760/remote/<game-id>/screenshots`, so the user can pick one instead of
@@ -73,6 +75,13 @@ already downloads (store table with icons). That costs 1–2 extra days and brea
    file serving does).
 5. **Docs:** mention the feature and the API key in `README.md`. Note that screenshots are sent to Anthropic
    when the feature is used.
+
+## Testing notes
+- Node.js isn't installed on the Steam Deck, so a JS syntax check needs a browser. What worked: run a second
+  copy on another port against a **copy** of the database (`python3 -m marketanalysis --port 18766 --db <copy>
+  --league "<league>"`), then screenshot it with headless Brave
+  (`flatpak run com.brave.Browser --headless=new --screenshot=… --window-size=1280,800 URL`).
+- The Steam Deck screen is 1280×800, so check layouts at that size.
 
 ## Constraints to keep (from CLAUDE.md and the security review)
 - Stdlib only. Commit on feature branches, not `main`.
