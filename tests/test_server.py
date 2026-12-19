@@ -1,0 +1,158 @@
+import math
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from marketanalysis import server
+from marketanalysis.store import Store
+
+from .helpers import C, DIV, EX
+
+
+class AmountTest(unittest.TestCase):
+    def test_accepts_numbers_and_numeric_text(self):
+        self.assertEqual(server._amount(5, "qty"), 5.0)
+        self.assertEqual(server._amount("2.5", "qty"), 2.5)
+        self.assertEqual(server._amount(0, "received", allow_zero=True), 0.0)
+
+    def test_rejects(self):
+        for bad in (0, -1, "abc", None, True, math.inf, math.nan, "inf", server.MAX_AMOUNT * 2):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "^qty must be"):
+                server._amount(bad, "qty")
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            server._amount(-1, "received", allow_zero=True)
+
+
+class QueryParamTest(unittest.TestCase):
+    def test_int(self):
+        self.assertEqual(server._int({"h": ["12"]}, "h", 24, 1, 72), 12)
+        self.assertEqual(server._int({"h": ["500"]}, "h", 24, 1, 72), 72)
+        self.assertEqual(server._int({"h": ["0"]}, "h", 24, 1, 72), 1)
+        self.assertEqual(server._int({"h": ["x"]}, "h", 24, 1, 72), 24)
+        self.assertEqual(server._int({}, "h", 24, 1, 72), 24)
+
+    def test_float(self):
+        self.assertEqual(server._float({"v": ["1.5"]}, "v", 0.0), 1.5)
+        self.assertEqual(server._float({"v": ["-3"]}, "v", 0.5), 0.0)
+        self.assertEqual(server._float({"v": ["nan"]}, "v", 0.5), 0.5)
+        self.assertEqual(server._float({"v": ["inf"]}, "v", 0.5), 0.5)
+        self.assertEqual(server._float({"v": ["x"]}, "v", 0.5), 0.5)
+        self.assertEqual(server._float({}, "v", 0.5), 0.5)
+
+
+class LoopbackTest(unittest.TestCase):
+    def test_cases(self):
+        for host in ("localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"):
+            self.assertTrue(server._is_loopback(host), host)
+        for host in ("192.168.1.5", "0.0.0.0", "example.com", ""):
+            self.assertFalse(server._is_loopback(host), host)
+
+
+class NameHelpersTest(unittest.TestCase):
+    names = {
+        DIV: {"name": "Divine Orb", "gold": 100, "cat": None},
+        EX: {"name": "Exalted Orb", "gold": 30, "cat": "currency"},
+        "Metadata/Items/Ess/E": {"name": "Essence", "gold": 10, "cat": "essences"},
+        "Metadata/Items/Rune/R": {"name": "Rune", "cat": "runes"},
+    }
+
+    def test_name_falls_back_to_the_id_tail(self):
+        self.assertEqual(server._name(self.names, DIV), "Divine Orb")
+        self.assertEqual(server._name(self.names, "Metadata/Items/Foo/Bar"), "Bar")
+
+    def test_items(self):
+        out = server._items(self.names, {DIV, "Metadata/Items/Foo/Bar"}, {DIV: 1.0})
+        self.assertEqual(out[DIV], {"name": "Divine Orb", "icon": None, "div": 1.0, "cat": None, "gold": 100})
+        self.assertEqual(out["Metadata/Items/Foo/Bar"]["name"], "Bar")
+        self.assertIsNone(out["Metadata/Items/Foo/Bar"]["div"])
+
+    def test_round_trip_gold(self):
+        val = {DIV: 1.0, EX: 1 / 300}
+        self.assertAlmostEqual(server._round_trip_gold(self.names, val, [DIV, EX]), 100 + 30 * 300)
+        self.assertIsNone(server._round_trip_gold(self.names, val, [DIV, C]))  # no gold known for chaos
+        self.assertIsNone(server._round_trip_gold(self.names, {DIV: 1.0}, [DIV, EX]))  # no value for ex
+
+    def test_pair_categories(self):
+        e, r = "Metadata/Items/Ess/E", "Metadata/Items/Rune/R"
+        cats = lambda a, b: server._pair_categories(self.names, a, b)
+        self.assertEqual(cats(DIV, EX), {"currency"})  # hubs count as currency without a category
+        self.assertEqual(cats(e, EX), {"essences"})
+        self.assertEqual(cats(DIV, e), {"essences"})
+        self.assertEqual(cats(e, r), {"essences", "runes"})
+        self.assertEqual(cats(e, "Metadata/Items/Foo/Bar"), {"essences"})
+
+
+class FlipEndpointsTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self._tmp.name) / "t.db")
+        self.app = server.App(self.store, SimpleNamespace(league="L"))
+
+    def tearDown(self):
+        self.store._conn.close()
+        self._tmp.cleanup()
+
+    def add(self, **body):
+        return self.app.add_flip({"base": "base", "target": "target", **body})["id"]
+
+    def flip(self, fid):
+        return next(f for f in self.app.flips({})["flips"] if f["id"] == fid)
+
+    def test_add_requires_the_amounts(self):
+        for missing in ("spent", "qty"):
+            body = {"spent": 10, "qty": 90}
+            del body[missing]
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, f"missing {missing}"):
+                self.add(**body)
+        with self.assertRaisesRegex(ValueError, "missing qty"):
+            self.add(spent=10, qty="")
+
+    def test_add_with_received_is_a_finished_flip(self):
+        fid = self.add(spent=10, qty=90, received=12)
+        f = self.flip(fid)
+        self.assertEqual((f["sold_qty"], f["left"]), (90, 0.0))
+        self.assertIsNotNone(f["closed_at"])
+        self.assertAlmostEqual(f["realised"], 2)
+
+    def test_partial_sale_profit_counts_only_what_was_sold(self):
+        # The example from App.flips: buy 90 for 10, sell 70 of them for 10.
+        fid = self.add(spent=10, qty=90)
+        self.app.sell_flip(fid, {"qty": 70, "received": 10})
+        f = self.flip(fid)
+        self.assertEqual((f["sold_qty"], f["left"]), (70, 20))
+        self.assertAlmostEqual(f["realised"], 10 - 10 * 70 / 90)
+        self.assertIsNone(f["unrealised"])  # no prices stored for these items
+        self.assertIsNone(f["closed_at"])
+
+    def test_open_flip_has_no_realised_profit(self):
+        f = self.flip(self.add(spent=10, qty=90))
+        self.assertEqual(f["sold_qty"], 0)
+        self.assertIsNone(f["realised"])
+
+    def test_sell_requires_received(self):
+        fid = self.add(spent=10, qty=90)
+        with self.assertRaisesRegex(ValueError, "missing received"):
+            self.app.sell_flip(fid, {"qty": 5})
+        self.app.sell_flip(fid, {"qty": "", "received": 0})  # empty qty sells all, zero received is allowed
+        self.assertEqual(self.flip(fid)["left"], 0.0)
+
+    def test_gold_needs_both_fees(self):
+        self.store.save_items([("base", "Base Orb", None), ("target", "Target Orb", None)])
+        self.store.save_gold({"Base Orb": 2, "Target Orb": 5})
+        fid = self.add(spent=10, qty=90, received=12)
+        self.assertEqual(self.flip(fid)["gold"], 5 * 90 + 2 * 12)
+
+    def test_flips_list_only_the_current_league(self):
+        self.add(spent=1, qty=1)
+        self.app.collector.league = "Other"
+        self.assertEqual(self.app.flips({})["flips"], [])
+
+    def test_delete(self):
+        fid = self.add(spent=1, qty=1)
+        self.app.delete_flip(fid)
+        self.assertEqual(self.app.flips({})["flips"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
