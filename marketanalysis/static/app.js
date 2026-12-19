@@ -213,6 +213,9 @@ const TEXT = {
     cancel: "Cancel",
     sellQtyTip: "How many you sold. Less than you hold keeps the rest open.",
     sellGotTip: "How much you got for them",
+    sellRatio: "Sell ratio",
+    sellRatioTip: "The ratio to sell at, as the exchange shows it: currency you want : items you give. Starts at today's price.",
+    sellNone: (item) => `Not enough ${item} for 1 at this ratio.`,
     delConfirm: "Delete this flip?",
   },
   shot: {
@@ -679,15 +682,21 @@ function calcRatio() {
   const exact = Math.abs((qty * rp) / rb - pay) < pay * 1e-9;
   const each = pay / qty;
   const ratio = each >= 1 ? [1, r3(each)] : [r3(1 / each), 1];
+  out.innerHTML =
+    tradeBoxes(qty, pairInfo.bought, pay, pairInfo.paid) +
+    (exact ? "" : `<div class="muted">${esc(C.rounded(ratio[0], ratio[1]))}</div>`);
+  bindCopy(out);
+}
+
+// The exchange's two order boxes, each with a Copy button: I want (n of an item) and I have.
+function tradeBoxes(wantN, wantId, haveN, haveId) {
+  const C = TEXT.calc;
   const box = (label, n, id) =>
     `<div class="calc-box"><span>${esc(label)}</span><b>${n}</b> ${esc(itemName(id))}` +
     ` <button type="button" class="copy" data-copy="${n}" title="${esc(C.copyTip(n))}">${esc(C.copy)}</button></div>`;
-  out.innerHTML =
-    box(C.want, qty, pairInfo.bought) +
-    box(C.have, pay, pairInfo.paid) +
-    (exact ? "" : `<div class="muted">${esc(C.rounded(ratio[0], ratio[1]))}</div>`);
-  out.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => copyText(b)));
+  return box(C.want, wantN, wantId) + box(C.have, haveN, haveId);
 }
+const bindCopy = (el) => el.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => copyText(b)));
 
 // Copy a button's number, then show "Copied" on it for a moment.
 async function copyText(button) {
@@ -1081,9 +1090,38 @@ function openSellRow(button, f) {
       <button type="submit" class="primary">${esc(F.sellSave)}</button>
       <button type="button" data-cancel>${esc(F.cancel)}</button>
       <span class="error" role="alert"></span>
+      <div class="sell-calc">
+        <span title="${esc(F.sellRatioTip)}">${esc(F.sellRatio)}</span>
+        <input name="rw" type="number" step="any" min="0" class="amt" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.base))} wanted"> <span>${esc(short(f.base))}</span>
+        <span class="sep">:</span>
+        <input name="rh" type="number" step="any" min="0" class="amt" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.target))} given"> <span>${esc(short(f.target))}</span>
+        <div class="calc-out"></div>
+      </div>
     </form></td>`;
   row.after(tr);
   const form = $("form", tr);
+  // Sell ratio: start at today's price (currency per item), smaller side 1.
+  const bv = ITEMS[f.base]?.div, tv = ITEMS[f.target]?.div;
+  if (bv && tv) {
+    const per = tv / bv; // base per target
+    if (per >= 1) [form.rw.value, form.rh.value] = [+per.toPrecision(3), 1];
+    else [form.rw.value, form.rh.value] = [1, +(1 / per).toPrecision(3)];
+  }
+  // Fills "received" until you type in it yourself.
+  let ownReceived = false;
+  form.received.addEventListener("input", () => (ownReceived = form.received.value !== ""));
+  const calc = () => {
+    const out = $(".sell-calc .calc-out", tr);
+    const have = Math.floor(+form.qty.value + 1e-9), rw = +form.rw.value, rh = +form.rh.value;
+    if (!(have > 0 && rw > 0 && rh > 0)) return (out.innerHTML = "");
+    const want = Math.floor((have * rw) / rh + 1e-9); // whole currency, rounded down
+    if (want < 1) return (out.innerHTML = `<span class="muted">${esc(F.sellNone(short(f.target)))}</span>`);
+    out.innerHTML = tradeBoxes(want, f.base, have, f.target);
+    bindCopy(out);
+    if (!ownReceived) form.received.value = want;
+  };
+  for (const n of ["qty", "rw", "rh"]) form[n].addEventListener("input", calc);
+  calc();
   form.received.focus();
   $("[data-cancel]", tr).onclick = () => tr.remove();
   form.addEventListener("submit", async (ev) => {
