@@ -76,13 +76,21 @@ class Collector:
                 self.store.set_meta("items_at", now)
             except Exception as e:
                 log.warning("item names failed: %s", e)
-        if self.league and now - float(self.store.get_meta("icons_at", 0)) > ICON_REFRESH:
-            self._set("icons", "downloading icons (poe.ninja)")
+        # "catalog_at" replaced "icons_at" when categories were added, so older databases fetch both once.
+        if self.league and now - float(self.store.get_meta("catalog_at", 0)) > ICON_REFRESH:
+            self._set("icons", "downloading icons and categories (poe.ninja, GGG)")
             try:
-                self.store.save_icons(sources.fetch_icons(self.league))
-                self.store.set_meta("icons_at", now)
+                icons, ninja_cats = sources.fetch_ninja(self.league)
+                try:
+                    trade_cats = sources.fetch_trade_categories()
+                except Exception as e:  # poe.ninja alone still covers nearly everything
+                    log.warning("trade categories failed: %s", e)
+                    trade_cats = {}
+                self.store.save_icons(icons)
+                self.store.save_categories(sources.categorize(ninja_cats, trade_cats))
+                self.store.set_meta("catalog_at", now)
             except Exception as e:
-                log.warning("icons failed: %s", e)
+                log.warning("icons and categories failed: %s", e)
 
     def _sync_hours(self) -> None:
         latest = latest_complete_hour()

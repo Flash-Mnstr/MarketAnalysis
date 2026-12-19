@@ -14,7 +14,7 @@ Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of his
 
 | Tab | What it's for |
 |---|---|
-| **Opportunities** | On the left, currency pairs where prices move enough to buy low and sell high, best first. Pick one to see on the right its hourly price chart (average price, cheapest to most expensive trade, amount traded), its key numbers, the trade loops it is part of, and a quick form to write down a flip. |
+| **Opportunities** | On the left, currency pairs where prices move enough to buy low and sell high, best first, filterable by the in-game exchange categories (Currency, Essences, Runes, …). Pick one to see on the right its hourly price chart (average price, cheapest to most expensive trade, amount traded), its key numbers, the trade loops it is part of, and a quick form to write down a flip. |
 | **Trade loops** | Chains of three trades (e.g. c → ex → div → c) that end with more than you started with, written out as steps. |
 | **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. |
 
@@ -52,7 +52,9 @@ All dashboard wording lives in the `TEXT` object at the top of `marketanalysis/s
   Hourly digests per pair: volume per side, lowest and highest ratio, order-book stock.
   There is **no live order book**: the newest data is always the last *completed* hour.
 * **RePoE** (`repoe-fork.github.io/poe2`): item names for the `Metadata/...` ids.
-* **poe.ninja**: the current league name and item icons.
+* **poe.ninja**: the current league name item icons and exchange categories.
+* **GGG trade site** (`pathofexile.com/api/trade2/data/static`): fills in categories poe.ninja lacks,
+  and groups the Vaal temple currency as Atziri's Temple.
 
 All requests are throttled (at most 1 per second per host), use gzip, and send a descriptive User-Agent.
 

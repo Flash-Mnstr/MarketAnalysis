@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,           -- Metadata/Items/... path
     name TEXT NOT NULL,
     item_class TEXT,
-    icon TEXT
+    icon TEXT,
+    category TEXT                  -- exchange tab, a key of sources.CATEGORIES
 );
 
 CREATE TABLE IF NOT EXISTS flips (
@@ -62,6 +63,9 @@ class Store:
         self._lock = threading.RLock()
         with self._lock:
             self._conn.executescript(SCHEMA)
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(items)")}
+            if "category" not in cols:  # databases made before categories existed
+                self._conn.execute("ALTER TABLE items ADD COLUMN category TEXT")
             self._conn.commit()
 
     # ---- generic -------------------------------------------------------
@@ -134,8 +138,15 @@ class Store:
             )
             self._conn.commit()
 
+    def save_categories(self, cats: dict[str, str]) -> None:
+        with self._lock:
+            self._conn.executemany(
+                "UPDATE items SET category=? WHERE name=?", [(key, name) for name, key in cats.items()]
+            )
+            self._conn.commit()
+
     def items(self) -> dict[str, dict]:
         return {
-            r["id"]: {"name": r["name"], "cls": r["item_class"], "icon": r["icon"]}
+            r["id"]: {"name": r["name"], "cls": r["item_class"], "icon": r["icon"], "cat": r["category"]}
             for r in self.query("SELECT * FROM items")
         }
