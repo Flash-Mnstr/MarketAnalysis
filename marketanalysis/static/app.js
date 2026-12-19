@@ -214,7 +214,7 @@ const TEXT = {
     sellQtyTip: "How many you sold. Less than you hold keeps the rest open.",
     sellGotTip: "How much you got for them",
     sellRatio: "Sell ratio",
-    sellRatioTip: "The ratio to sell at, as the exchange shows it: currency you want : items you give. Starts at today's price.",
+    sellRatioTip: "The ratio to sell at: items you give : currency you get, the same order as “Bought at”. Starts at today's price.",
     sellNone: (item) => `Not enough ${item} for 1 at this ratio.`,
     delConfirm: "Delete this flip?",
   },
@@ -1092,15 +1092,15 @@ function openSellRow(button, f) {
       <span class="error" role="alert"></span>
       <div class="sell-calc">
         <span title="${esc(F.sellRatioTip)}">${esc(F.sellRatio)}</span>
-        <input name="rw" type="number" step="any" min="0" class="amt" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.base))} wanted"> <span>${esc(short(f.base))}</span>
-        <span class="sep">:</span>
         <input name="rh" type="number" step="any" min="0" class="amt" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.target))} given"> <span>${esc(short(f.target))}</span>
+        <span class="sep">:</span>
+        <input name="rw" type="number" step="any" min="0" class="amt" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.base))} wanted"> <span>${esc(short(f.base))}</span>
         <div class="calc-out"></div>
       </div>
     </form></td>`;
   row.after(tr);
   const form = $("form", tr);
-  // Sell ratio: start at today's price (currency per item), smaller side 1.
+  // Sell ratio, items : currency like "Bought at": start at today's price, smaller side 1.
   const bv = ITEMS[f.base]?.div, tv = ITEMS[f.target]?.div;
   if (bv && tv) {
     const per = tv / bv; // base per target
