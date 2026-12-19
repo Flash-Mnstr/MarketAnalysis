@@ -106,7 +106,7 @@
           <section class="card">
             <h3 class="card-title" data-text="calc.title"></h3>
             <form id="pd-calc" class="calc-form" autocomplete="off">
-              <label><span data-text="calc.pay"></span> <input name="pay" type="number" step="any" min="0" class="amt"> <span id="pd-calc-paid"></span></label>
+              <label><select name="mode" id="pd-calc-mode"></select> <input name="amount" type="number" step="any" min="0" class="amt"> <span id="pd-calc-amount-unit"></span></label>
               <button type="button" id="pd-calc-swap" class="swap" data-text="pair.swap"></button>
               <label><span data-text="calc.ratio"></span>
                 <input name="bought" type="number" step="any" min="0" class="amt"> <span id="pd-calc-bought-unit"></span>
