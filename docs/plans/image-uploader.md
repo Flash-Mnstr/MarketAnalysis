@@ -1,7 +1,50 @@
 # Plan: screenshot upload that fills the My flips form
 
-Status: **design agreed in principle, nothing built yet.** Waiting on a sample screenshot (see Open questions).
+Status: **built (2026-12-19), free and offline.** See "What was built" below. It replaces the Claude API approach
+in "Decision so far", which is kept only as a record of what was considered. Not yet tried by the user on
+real screenshots in the running dashboard.
 Branch: `feature/image-uploader`, up to date with `main` as of 2026-12-19 (`main` at `f55922f`).
+
+## Decision 2026-12-19: free, offline, numbers only
+The user wants no API costs. Answers to the open questions:
+1. Screenshots are **cropped to the trade screen** and can show **several orders** at once. The sample
+   (one order) is a card with "Buying" on the left (item icon + count badge), "Selling" on the right, a bar
+   with the two amounts (`10 ⇄ 35`), a ratio row (`1 : 3.50` twice) and the state "Order Completed".
+   Items are shown **only as icons**: there are no item names in the card.
+2. No screenshots go to any API. Everything runs in the browser.
+3. No Steam folder picker in the first version.
+
+## What was built
+- **Tesseract.js 7.0.0 vendored** in `marketanalysis/static/vendor/tesseract/` (Apache-2.0, ~7 MB): `tesseract.min.js`,
+  `worker.min.js`, `tesseract-core-simd-lstm.wasm.js` (core 7.0.0) and `eng.traineddata.gz` (4.0.0_best_int),
+  from jsDelivr. Loaded only when a screenshot is picked. All three library paths point at the vendored
+  files (its defaults are a CDN); the core path names the SIMD file directly, because given a folder the
+  library picks a "relaxed SIMD" build that isn't vendored. The server needed no change.
+- **`marketanalysis/static/screenshot.js`** (loaded after `app.js`, wording in `TEXT.shot`):
+  - Finds each order card by its **olive amounts bar** (colour rule + cell grid + trimming), then reads
+    fixed parts of the card relative to the bar as separate crops: left amount = bought, right amount =
+    spent, the left ratio cell, and the state line. Each crop is scaled to a fixed height, so screen size
+    doesn't matter. The icon count badges sit outside the bar and never get mixed in.
+  - Amount crops use a fixed brightness cut-off; ratio and state crops pick theirs per crop (Otsu).
+  - The ratio only **confirms** the amounts: every reading of its digits is tried ("113.50" with the colon
+    read as 1, "1350" without the point) and one must match spent ÷ bought. Unconfirmed orders are still
+    listed, with a warning.
+  - Fills `spent` and `qty` only. `received` stays empty: in this tool it means what the flip was later
+    sold back for, which an order screenshot doesn't show. Items are not read.
+  - One order: fills the form at once. Several: lists them, click one. Filled fields get an accent border
+    until edited. Never saves.
+- **Tested** (in a browser against a static copy, with the sample and images composed from it): 1, 2
+  stacked, 2 side by side and 2×3 orders; 50 %, 75 %, 150 % and 250 % size; JPEG. Amounts right in all
+  of them, ratio confirmed in all but the 150 % one. No requests left localhost.
+- **Dropped:** a fallback that read the whole image as loose words. It was unreliable, mixing up badges
+  and amounts.
+
+## Open points
+- Only "Order Completed" cards have been seen. If another state (partly filled, cancelled, waiting) colours
+  the bar differently, no bar is found and the user sees "No orders found". A sample of such a card would
+  settle it.
+- Try it on real screenshots in the running dashboard, including the quick form on Opportunities, which
+  needs a chosen pair and so wasn't exercised in the static test.
 
 ## Goal
 In the "Log a flip for this pair" card on the Opportunities tab, and on the **My flips** tab, pick or drop a PoE2 screenshot. The tool reads the trade from it and pre-fills the
