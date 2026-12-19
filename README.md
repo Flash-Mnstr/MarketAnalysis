@@ -84,6 +84,13 @@ All requests are throttled (at most 1 per second per host), use gzip, and send a
 --db data/market.db   SQLite file (history + flip log)
 ```
 
+## Tests
+
+```
+python3 -m unittest
+```
+Runs offline with the standard library only; each test uses its own throwaway database.
+
 ## Limits, read before trading
 
 * Hourly averages blend trades from different moments in the hour, so triangle gaps and edges are **leads to
