@@ -143,7 +143,9 @@ const TEXT = {
 
   calc: {
     title: "Ratio calculator",
-    pay: "I pay",
+    // What the amount box means: what you pay, or how many you want. The other side is worked out.
+    modes: { pay: "I pay", want: "I want" },
+    modeTip: "Start from what you pay, or from how many you want to get.",
     ratio: "at a ratio of",
     ratioTip: "As the exchange shows it: items you buy : currency you pay (\"1 : 3.50\" = 3.5 paid for each one bought).",
     want: "I want",
@@ -332,6 +334,8 @@ function applyText() {
   $("#sp-cat").title = TEXT.spreads.categoryTip;
   $("#sp-pay").title = TEXT.spreads.payTip;
   $("#pd-calc").bought.title = $("#pd-calc").paid.title = TEXT.calc.ratioTip;
+  $("#pd-calc-mode").innerHTML = Object.entries(TEXT.calc.modes).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  $("#pd-calc-mode").title = TEXT.calc.modeTip;
   $("#sp-pay").innerHTML = `<option value="">${esc(TEXT.spreads.payAny)}</option>` +
     TEXT.spreads.hubs.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join("");
   document.querySelectorAll("[data-preset]").forEach((b) => {
@@ -608,11 +612,10 @@ function showQuickDirection() {
     $(s).title = tip;
     $(s).setAttribute("aria-label", tip);
   }
-  $("#pd-calc-paid").textContent = short(pairInfo.paid);
   $("#pd-calc-paid-unit").textContent = short(pairInfo.paid);
   $("#pd-calc-bought-unit").textContent = short(pairInfo.bought);
   const c = $("#pd-calc");
-  c.pay.setAttribute("aria-label", `${itemName(pairInfo.paid)} to pay`);
+  calcModeLabels();
   c.bought.setAttribute("aria-label", `ratio: ${itemName(pairInfo.bought)} bought`);
   c.paid.setAttribute("aria-label", `ratio: ${itemName(pairInfo.paid)} paid`);
   calcRatio();
@@ -644,16 +647,33 @@ function paidPerBought() {
 }
 
 // The two numbers for the exchange's order boxes: I want (items) and I have (currency), both whole.
+// The amount box's unit follows the mode: the paid currency, or the item you want.
+function calcModeLabels() {
+  const c = $("#pd-calc"), want = c.mode.value === "want";
+  const id = want ? pairInfo.bought : pairInfo.paid;
+  $("#pd-calc-amount-unit").textContent = short(id);
+  c.amount.setAttribute("aria-label", want ? `${itemName(id)} wanted` : `${itemName(id)} to pay`);
+}
+
 function calcRatio() {
   const C = TEXT.calc, c = $("#pd-calc"), out = $("#pd-calc-out");
   if (!pairInfo) return (out.innerHTML = "");
-  const pay = Math.floor(+c.pay.value + 1e-9), rb = +c.bought.value, rp = +c.paid.value;
-  if (!(pay > 0 && rb > 0 && rp > 0)) return (out.innerHTML = "");
-  const qty = Math.floor((pay * rb) / rp + 1e-9);
+  const amount = Math.floor(+c.amount.value + 1e-9), rb = +c.bought.value, rp = +c.paid.value;
+  if (!(amount > 0 && rb > 0 && rp > 0)) return (out.innerHTML = "");
+  let pay, qty;
+  if (c.mode.value === "want") {
+    // Round what you pay up, so the order is at least as good for sellers as the ratio asked.
+    qty = amount;
+    pay = Math.max(1, Math.ceil((qty * rp) / rb - 1e-9));
+  } else {
+    pay = amount;
+    qty = Math.floor((pay * rb) / rp + 1e-9);
+  }
   if (qty < 1) return (out.innerHTML = `<span class="muted">${esc(C.zero(short(pairInfo.bought)))}</span>`);
   const exact = Math.abs((qty * rp) / rb - pay) < pay * 1e-9;
   const each = pay / qty;
-  const ratio = each >= 1 ? [1, num(each)] : [num(1 / each), 1];
+  const r3 = (x) => x.toLocaleString(undefined, { maximumFractionDigits: 3 }); // enough to see a small change
+  const ratio = each >= 1 ? [1, r3(each)] : [r3(1 / each), 1];
   const box = (label, n, id) =>
     `<div class="calc-box"><span>${esc(label)}</span><b>${n}</b> ${esc(itemName(id))}` +
     ` <button type="button" class="copy" data-copy="${n}" title="${esc(C.copyTip(n))}">${esc(C.copy)}</button></div>`;
@@ -688,7 +708,10 @@ async function copyText(button) {
     button.classList.remove("done");
   }, 1200);
 }
-$("#pd-calc").addEventListener("input", calcRatio);
+$("#pd-calc").addEventListener("input", (ev) => {
+  if (ev.target.name === "mode") calcModeLabels();
+  calcRatio();
+});
 $("#pd-calc").addEventListener("submit", (ev) => ev.preventDefault());
 $("#pd-calc-swap").addEventListener("click", () => $("#pd-swap").click());
 loaders.pair = async () => {
