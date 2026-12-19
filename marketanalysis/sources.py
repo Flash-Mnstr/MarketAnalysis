@@ -5,12 +5,15 @@
 * RePoE (PoE2 export) for Metadata id -> item name.
 * poe.ninja for the current league name, item icons and exchange categories.
 * GGG trade site static data, to fill in categories poe.ninja lacks.
+* poe2db's Currency Exchange page for the gold fee of every exchange item.
 """
 
+import html
 import math
+import re
 from urllib.parse import quote
 
-from .http_util import HttpError, get_json
+from .http_util import HttpError, get_json, get_text
 
 GGG_EXCHANGE = "https://web.poecdn.com/api/currency-exchange/poe2/{hour}"
 REPOE_BASE_ITEMS = "https://repoe-fork.github.io/poe2/base_items.min.json"
@@ -22,6 +25,9 @@ NINJA_TYPES = [
     "Verisium", "Forgemarks",
 ]
 GGG_TRADE_STATIC = "https://www.pathofexile.com/api/trade2/data/static"
+# Lists every exchange item with its gold fee: placing an order costs this much gold per unit of the
+# item you want (the "I want" side), paid up front.
+POE2DB_EXCHANGE = "https://poe2db.tw/us/Currency_Exchange"
 
 # Categories as the in-game currency exchange lists them, in its order: (key, label).
 CATEGORIES = [
@@ -152,4 +158,18 @@ def categorize(ninja: dict[str, str], trade: dict[str, str]) -> dict[str, str]:
             out[name] = "temple"
     for hub in ("Divine Orb", "Exalted Orb", "Chaos Orb"):
         out[hub] = "currency"
+    return out
+
+
+# One entry on the poe2db page: <a ...>Chaos Orb</a><span>160</span>
+_GOLD_ROW = re.compile(r"<a [^>]*>([^<]+)</a>\s*<span>([\d,]+)</span>")
+
+
+def fetch_gold_fees() -> dict[str, int]:
+    """Item name -> gold paid per unit bought on the exchange, from poe2db."""
+    out = {}
+    for name, gold in _GOLD_ROW.findall(get_text(POE2DB_EXCHANGE)):
+        out.setdefault(html.unescape(name).strip(), int(gold.replace(",", "")))
+    if len(out) < 100:  # the page changed shape; keep the fees we have rather than wipe them
+        raise ValueError(f"poe2db exchange page listed only {len(out)} gold fees")
     return out

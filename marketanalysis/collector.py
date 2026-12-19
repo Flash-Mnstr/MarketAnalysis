@@ -12,6 +12,7 @@ log = logging.getLogger(__name__)
 HOUR = 3600
 ITEM_REFRESH = 7 * 24 * HOUR
 ICON_REFRESH = 6 * HOUR
+GOLD_REFRESH = 24 * HOUR
 CHECK_EVERY = 5 * 60
 LEAGUE_REFRESH = 6 * HOUR  # the challenge league changes a few times a year
 PUBLISH_DELAY = 5 * 60  # don't ask for an hour until a few minutes after it ends
@@ -91,6 +92,14 @@ class Collector:
                 self.store.set_meta("catalog_at", now)
             except Exception as e:
                 log.warning("icons and categories failed: %s", e)
+        # Gold fees rarely change (patches); once a day is plenty. Only after item names exist.
+        if now - float(self.store.get_meta("gold_at", 0)) > GOLD_REFRESH and self.store.get_meta("items_at"):
+            self._set("gold", "downloading gold fees (poe2db)")
+            try:
+                self.store.save_gold(sources.fetch_gold_fees())
+                self.store.set_meta("gold_at", now)
+            except Exception as e:
+                log.warning("gold fees failed: %s", e)
 
     def _sync_hours(self) -> None:
         latest = latest_complete_hour()

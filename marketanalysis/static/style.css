@@ -216,3 +216,10 @@ input.from-shot { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accen
 
 /* Quick flip form: swaps which side of the pair was paid. */
 .quick-form .swap { padding: 3px 9px; font-size: 15px; line-height: 1; color: var(--accent); background: none; }
+
+/* Gold fees */
+.tile-sub { font: 12px var(--sans); color: var(--text-2); margin-top: 2px; }
+.loop-gold { font-size: 12px; margin: 2px 0 6px; }
+.with-unit { display: flex; align-items: center; gap: 6px; }
+.unit-k { color: var(--text-2); white-space: nowrap; }
+#sp-maxgold { width: 100px; }
