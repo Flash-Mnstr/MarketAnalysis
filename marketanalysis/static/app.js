@@ -233,7 +233,9 @@ const TEXT = {
     failed: "Couldn't read that screenshot.",
   },
   flipCols: [
-    { label: "Date", cls: "l" }, { label: "Trade", cls: "l" }, "Sold", "Profit", "Profit (div)",
+    { label: "Date", cls: "l" }, { label: "Trade", cls: "l" },
+    { label: "Bought at", tip: "Ratio you bought at, as the exchange shows it: items bought : currency paid." },
+    "Sold", "Profit", "Profit (div)",
     { label: "Gold", tip: "Exchange fees paid: per unit of the item bought, then per unit of currency received when selling." },
     { label: "Note", cls: "l" }, "",
   ],
@@ -276,6 +278,10 @@ function goldText(x) {
   if (x >= 1e4) return `${Math.round(x / 1e3).toLocaleString()}k`;
   return Math.round(x).toLocaleString();
 }
+const r3 = (x) => x.toLocaleString(undefined, { maximumFractionDigits: 3 }); // enough to see a small change
+// A ratio as the exchange writes it, bought : paid, with the smaller side at 1 ("9 : 1", "1 : 3.5").
+const ratioText = (bought, paid) =>
+  !(bought > 0 && paid > 0) ? "–" : bought >= paid ? `${r3(bought / paid)} : 1` : `1 : ${r3(paid / bought)}`;
 const pct = (x, d = 1) => (x == null || !isFinite(x) ? "–" : `${(x * 100).toFixed(d)}%`);
 const signed = (x, f = num) => (x == null ? "–" : `${x > 0 ? "+" : ""}${f(x)}`);
 const cls = (x) => (x == null ? "muted" : x > 0 ? "pos" : x < 0 ? "neg" : "");
@@ -672,7 +678,6 @@ function calcRatio() {
   if (qty < 1) return (out.innerHTML = `<span class="muted">${esc(C.zero(short(pairInfo.bought)))}</span>`);
   const exact = Math.abs((qty * rp) / rb - pay) < pay * 1e-9;
   const each = pay / qty;
-  const r3 = (x) => x.toLocaleString(undefined, { maximumFractionDigits: 3 }); // enough to see a small change
   const ratio = each >= 1 ? [1, r3(each)] : [r3(1 / each), 1];
   const box = (label, n, id) =>
     `<div class="calc-box"><span>${esc(label)}</span><b>${n}</b> ${esc(itemName(id))}` +
@@ -1014,7 +1019,7 @@ loaders.flips = async () => {
     $("#fl-open").textContent = open;
     const tbody = $("#fl-table tbody");
     if (!j.flips.length) {
-      tbody.innerHTML = `<tr><td colspan="8" class="l muted">${esc(F.empty)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="l muted">${esc(F.empty)}</td></tr>`;
       return;
     }
     // Sold: nothing yet, everything ("10 c"), or part of it ("70 of 90 for 10 c · 20 X left").
@@ -1036,6 +1041,7 @@ loaders.flips = async () => {
         (f) => `<tr>
         <td class="l">${new Date(f.created_at * 1000).toLocaleString()}</td>
         <td class="l">${num(f.spent)} ${itemHtml(f.base)}<span class="sep">→</span>${num(f.qty)} ${itemHtml(f.target)}</td>
+        <td>${ratioText(f.qty, f.spent)}</td>
         <td>${soldCell(f)}</td>
         <td>${profitCell(f.realised, f.unrealised, ` ${esc(short(f.base))}`)}</td>
         <td>${profitCell(f.realised_div, f.unrealised_div, "")}</td>
@@ -1066,7 +1072,7 @@ function openSellRow(button, f) {
   if (row.nextElementSibling?.classList.contains("sell-row")) return row.nextElementSibling.querySelector("input").focus();
   const tr = document.createElement("tr");
   tr.className = "sell-row";
-  tr.innerHTML = `<td colspan="8" class="l"><form class="sell-form" autocomplete="off">
+  tr.innerHTML = `<td colspan="9" class="l"><form class="sell-form" autocomplete="off">
       <span>${esc(F.sellLabel)}</span>
       <input name="qty" type="number" step="any" min="0" max="${f.left}" value="${f.left}" required class="amt" title="${esc(F.sellQtyTip)}">
       <span>${esc(F.sellOf(num(f.left), short(f.target)))}</span>
