@@ -104,6 +104,20 @@
             <div id="pd-loops"></div>
           </section>
           <section class="card">
+            <h3 class="card-title" data-text="calc.title"></h3>
+            <form id="pd-calc" class="calc-form" autocomplete="off">
+              <label><span data-text="calc.pay"></span> <input name="pay" type="number" step="any" min="0" class="amt"> <span id="pd-calc-paid"></span></label>
+              <button type="button" id="pd-calc-swap" class="swap" data-text="pair.swap"></button>
+              <label><span data-text="calc.ratio"></span>
+                <input name="bought" type="number" step="any" min="0" class="amt"> <span id="pd-calc-bought-unit"></span>
+                <span class="sep">:</span>
+                <input name="paid" type="number" step="any" min="0" class="amt"> <span id="pd-calc-paid-unit"></span>
+              </label>
+              <button type="button" id="pd-calc-market" data-text="calc.market"></button>
+            </form>
+            <div id="pd-calc-out" class="calc-out" role="status"></div>
+          </section>
+          <section class="card">
             <h3 class="card-title" data-text="pair.log"></h3>
             <form id="pd-form" class="quick-form" autocomplete="off">
               <label><span data-text="flips.f1"></span> <input name="spent" type="number" step="any" min="0" required class="amt"> <span id="pd-form-base"></span></label>
