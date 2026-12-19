@@ -44,6 +44,17 @@ const TEXT = {
     searchPlaceholder: "Find an item…",
     minVolShort: "Min div per hour",
     sortBy: "Sort by",
+    category: "Category",
+    allCategories: "All categories",
+    // The in-game exchange tabs, in the game's order. Keys match sources.CATEGORIES on the server.
+    categories: [
+      ["currency", "Currency"], ["essences", "Essences"], ["delirium", "Delirium"], ["breach", "Breach"],
+      ["abyss", "Abyss"], ["temple", "Atziri's Temple"], ["fragments", "Fragments"], ["runes", "Runes"],
+      ["ritual", "Ritual"], ["soulcores", "Soul Cores"], ["idols", "Idols"], ["uncutgems", "Uncut Gems"],
+      ["expedition", "Expedition"], ["gems", "Gems"], ["conquerors", "Conquerors"],
+    ],
+    categoryCount: (label, n) => `${label} (${n})`,
+    categoryTip: "Like the tabs of the in-game exchange. A pair belongs to the category of the item traded against Divine, Exalted or Chaos.",
     listPair: "Pair",
     sorts: { score: "Opportunity", edge: "Room to flip", vol_h: "Traded per hour", trend: "Last hour change", name: "Name" },
     metric: { score: "Room to flip", edge: "Room to flip", vol_h: "Traded/h", trend: "Last hour", name: "Room to flip" },
@@ -228,6 +239,9 @@ function applyText() {
   $("#refresh").title = TEXT.refreshTip;
   $("#sp-q").placeholder = TEXT.spreads.searchPlaceholder;
   $("#sp-sort").innerHTML = Object.entries(TEXT.spreads.sorts).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  $("#sp-cat").innerHTML = [["", TEXT.spreads.allCategories], ...TEXT.spreads.categories]
+    .map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  $("#sp-cat").title = TEXT.spreads.categoryTip;
   $("#sp-legend").innerHTML = ["strong", "check", "noise"]
     .map((l) => `<span title="${esc(TEXT.confidence[l].tip)}"><span class="dot-ind dot-${l}"></span>${esc(TEXT.confidence[l].label)}</span>`)
     .join("");
@@ -312,10 +326,11 @@ function pairConfidence(p, windowHours) {
 
 loaders.spreads = async () => {
   const hours = +$("#sp-hours").value;
-  const q = new URLSearchParams({ hours, min_vol: $("#sp-minvol").value || 0, q: $("#sp-q").value });
+  const q = new URLSearchParams({ hours, min_vol: $("#sp-minvol").value || 0, q: $("#sp-q").value, cat: $("#sp-cat").value });
   try {
     const j = await api(`/api/pairs?${q}`);
     Object.assign(ITEMS, j.items);
+    showCategoryCounts(j.categories || {});
     // Stars: rank within this list (top 5% = 5 stars ... bottom 35% = 1 star).
     const sorted = [...j.pairs].sort((a, b) => b.score - a.score);
     const rank = new Map(sorted.map((p, i) => [p, i / Math.max(1, sorted.length)]));
@@ -339,6 +354,17 @@ loaders.spreads = async () => {
     $("#sp-list").innerHTML = `<p class="error">${esc(TEXT.status.error(e.message))}</p>`;
   }
 };
+
+// How many pairs each category has with the current window, minimum and search; empty ones are greyed.
+function showCategoryCounts(counts) {
+  const labels = Object.fromEntries(TEXT.spreads.categories);
+  for (const opt of $("#sp-cat").options) {
+    if (!opt.value) continue;
+    const n = counts[opt.value] ?? 0;
+    opt.textContent = TEXT.spreads.categoryCount(labels[opt.value], n);
+    opt.disabled = n === 0 && !opt.selected;
+  }
+}
 
 function sortedRows() {
   const k = $("#sp-sort").value || "score";
@@ -388,6 +414,7 @@ let spTimer;
   })
 );
 $("#sp-sort").addEventListener("input", renderSpreads);
+$("#sp-cat").addEventListener("input", () => loaders.spreads());
 
 // ---------- pair details ----------------------------------------------
 let currentPair = null; // {a, b, key}

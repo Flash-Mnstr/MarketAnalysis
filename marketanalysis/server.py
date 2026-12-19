@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import analysis
+from . import analysis, sources
 from .collector import Collector
 from .store import Store
 
@@ -76,17 +76,25 @@ class App:
             return {"pairs": [], "items": {}}
         stats, val = self._pairs(key, hours, min_vol)
         search = q.get("q", [""])[0].strip().lower()
+        cat = q.get("cat", [""])[0]
+        if cat and cat not in sources.CATEGORY_KEYS:
+            raise ValueError("unknown category")
         names = self.names()
         res = []
+        counts = dict.fromkeys(sources.CATEGORY_KEYS, 0)
         for p in stats:
             hn, ln = _name(names, p["hi"]), _name(names, p["lo"])
             if search and search not in hn.lower() and search not in ln.lower():
                 continue
-            res.append(p)
-            if len(res) >= 500:
-                break
+            cats = _pair_categories(names, p["hi"], p["lo"])
+            for c in cats:
+                counts[c] += 1
+            if cat and cat not in cats:
+                continue
+            if len(res) < 500:
+                res.append(p)
         used = {i for p in res for i in (p["hi"], p["lo"])}
-        return {"pairs": res, "items": _items(names, used, val)}
+        return {"pairs": res, "items": _items(names, used, val), "categories": counts}
 
     def triangles(self, q):
         hours = _int(q, "hours", 6, 1, 24)
@@ -185,8 +193,20 @@ def _items(names, ids, val):
     out = {}
     for i in ids:
         n = names.get(i) or {}
-        out[i] = {"name": n.get("name") or i.rsplit("/", 1)[-1], "icon": n.get("icon"), "div": val.get(i)}
+        out[i] = {"name": n.get("name") or i.rsplit("/", 1)[-1], "icon": n.get("icon"), "div": val.get(i), "cat": n.get("cat")}
     return out
+
+
+def _pair_categories(names, a, b):
+    """Exchange categories a pair belongs to. Currency is what other items are paid with, so a pair
+    with currency on one side belongs to the other side's category: "Essence for Regal Orb" is an
+    Essences pair, not also a Currency one. Two currencies make a Currency pair; two other items
+    count for both their categories."""
+    cat = lambda i: (names.get(i) or {}).get("cat") or ("currency" if i in sources.HUBS else None)
+    ca, cb = cat(a), cat(b)
+    if ca == "currency" and cb == "currency":
+        return {"currency"}
+    return {c for c in ([cb] if ca == "currency" else [ca] if cb == "currency" else [ca, cb]) if c}
 
 
 def _amount(v, name, allow_zero=False):
