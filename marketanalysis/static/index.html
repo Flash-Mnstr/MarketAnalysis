@@ -7,157 +7,118 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<!-- All visible wording lives in the TEXT object at the top of app.js. -->
 <header class="top">
   <h1>PoE2 Market Analysis</h1>
-  <div id="status" class="status" role="status">Loading…</div>
-  <button id="refresh" type="button" title="Check for new hourly data now">Refresh</button>
+  <div id="status" class="status" role="status"></div>
+  <button id="refresh" type="button"></button>
 </header>
 
 <nav class="tabs" role="tablist">
-  <button role="tab" data-tab="spreads" aria-selected="true">Spreads</button>
-  <button role="tab" data-tab="triangles">Triangles</button>
-  <button role="tab" data-tab="pair">Pair detail</button>
-  <button role="tab" data-tab="flips">Flip log</button>
+  <button role="tab" data-tab="spreads" aria-selected="true"></button>
+  <button role="tab" data-tab="triangles"></button>
+  <button role="tab" data-tab="pair"></button>
+  <button role="tab" data-tab="flips"></button>
 </nav>
 
 <main>
-  <!-- Spreads -------------------------------------------------------->
+  <!-- Flip opportunities -------------------------------------------->
   <section id="tab-spreads" class="tab">
+    <p class="intro" data-text="spreads.intro"></p>
     <div class="filters">
-      <label>Window
+      <label><span data-text="spreads.window"></span>
         <select id="sp-hours">
-          <option value="6">6 h</option><option value="12">12 h</option>
-          <option value="24" selected>24 h</option><option value="48">48 h</option><option value="72">72 h</option>
+          <option value="6">6 hours</option><option value="12">12 hours</option>
+          <option value="24" selected>24 hours</option><option value="48">48 hours</option><option value="72">72 hours</option>
         </select>
       </label>
-      <label>Min volume / h (div) <input id="sp-minvol" type="number" min="0" step="0.5" value="1"></label>
-      <label>Search <input id="sp-q" type="search" placeholder="e.g. exalted"></label>
+      <label><span data-text="spreads.minVol"></span> <input id="sp-minvol" type="number" min="0" step="0.5" value="1"></label>
+      <label><span data-text="spreads.search"></span> <input id="sp-q" type="search"></label>
     </div>
-    <p class="hint">
-      GGG publishes no live order book, only hourly digests per pair.
-      <b>Edge</b>: how far from the hour's average real trades happened, measured on the nearer side
-      (the far side is often a fat-finger fill); median over the window. A rough estimate of the spread you can work.
-      <b>Swing</b>: typical hour-to-hour move of the average price.
-      <b>Score</b> = edge × √volume. Click a row for its chart.
-    </p>
+    <details class="how"><summary data-text="how"></summary><div data-text="spreads.how"></div></details>
     <div class="table-wrap">
-      <table id="sp-table" class="data">
-        <thead><tr>
-          <th data-k="name" class="l">Pair</th>
-          <th data-k="price">Price (window)</th>
-          <th data-k="last">Last hour</th>
-          <th data-k="trend">Trend</th>
-          <th data-k="edge">Edge</th>
-          <th data-k="swing">Swing</th>
-          <th data-k="vol_h">Volume / h (div)</th>
-          <th data-k="depth">Depth (div)</th>
-          <th data-k="hours">Hours</th>
-          <th data-k="score" class="sorted desc">Score</th>
-        </tr></thead>
-        <tbody></tbody>
-      </table>
+      <table id="sp-table" class="data"><thead><tr></tr></thead><tbody></tbody></table>
     </div>
   </section>
 
-  <!-- Triangles ------------------------------------------------------>
+  <!-- Trade loops ----------------------------------------------------->
   <section id="tab-triangles" class="tab" hidden>
+    <p class="intro" data-text="loops.intro"></p>
     <div class="filters">
-      <label>Window
+      <label><span data-text="loops.window"></span>
         <select id="tr-hours">
-          <option value="1">Last hour</option><option value="3">3 h</option>
-          <option value="6" selected>6 h</option><option value="12">12 h</option><option value="24">24 h</option>
+          <option value="1">1 hour</option><option value="3">3 hours</option>
+          <option value="6" selected>6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option>
         </select>
       </label>
-      <label>Min volume / h per leg (div) <input id="tr-minvol" type="number" min="0" step="0.5" value="20"></label>
-      <label>Min gap % <input id="tr-mingap" type="number" min="0" step="0.5" value="1"></label>
-      <label>Max gap % <input id="tr-maxgap" type="number" min="0" step="5" value="50"></label>
+      <label><span data-text="loops.minVol"></span> <input id="tr-minvol" type="number" min="0" step="0.5" value="20"></label>
+      <label><span data-text="loops.minGap"></span> <input id="tr-mingap" type="number" min="0" step="0.5" value="1"></label>
+      <label><span data-text="loops.maxGap"></span> <input id="tr-maxgap" type="number" min="0" step="5" value="50"></label>
     </div>
-    <p class="hint">
-      Loops of three currencies whose <b>average</b> traded rates multiply to more than 1.
-      Averages blend trades from different moments in the hour, so these are leads to check in game,
-      not guaranteed profit. <b>Held</b> counts the hours in which the gap appeared in the same direction:
-      a gap that holds hour after hour is a real lead, a one-off is usually noise.
-      Much of the gap often comes from whole-number order ratios (1 : 15 vs 1 : 16 is a 7% step).
-      Gaps above the max are hidden as likely data errors.
-    </p>
-    <div class="table-wrap">
-      <table id="tr-table" class="data">
-        <thead><tr>
-          <th class="l">Loop</th><th>Gap (window)</th><th>Held</th><th>Weakest leg vol / h (div)</th><th class="l">Legs (average rate)</th>
-        </tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
+    <details class="how"><summary data-text="how"></summary><div data-text="loops.how"></div></details>
+    <div id="tr-list" class="loops"></div>
   </section>
 
-  <!-- Pair detail ---------------------------------------------------->
+  <!-- Price history --------------------------------------------------->
   <section id="tab-pair" class="tab" hidden>
     <div class="filters">
-      <div id="pd-title" class="pd-title">Pick a pair from the Spreads tab.</div>
-      <label>History
+      <div id="pd-title" class="pd-title"></div>
+      <label><span data-text="pair.window"></span>
         <select id="pd-hours">
-          <option value="24">24 h</option><option value="48">48 h</option><option value="72" selected>72 h</option>
+          <option value="24">24 hours</option><option value="48">48 hours</option><option value="72" selected>72 hours</option>
         </select>
       </label>
-      <button id="pd-log" type="button" disabled>Log a flip for this pair</button>
+      <button id="pd-log" type="button" disabled></button>
     </div>
     <div class="viz-root">
       <figure class="chart">
-        <figcaption id="pd-cap-price">Price</figcaption>
+        <figcaption id="pd-cap-price"></figcaption>
         <div class="legend" id="pd-legend"></div>
-        <svg id="pd-price" role="img" aria-label="Hourly price chart"></svg>
+        <svg id="pd-price" role="img"></svg>
       </figure>
       <figure class="chart">
-        <figcaption>Volume per hour (divine)</figcaption>
-        <svg id="pd-vol" role="img" aria-label="Hourly volume chart"></svg>
+        <figcaption data-text="pair.volCaption"></figcaption>
+        <svg id="pd-vol" role="img"></svg>
       </figure>
       <div id="tooltip" class="tooltip" hidden></div>
     </div>
     <details>
-      <summary>Table view</summary>
+      <summary data-text="pair.tableView"></summary>
       <div class="table-wrap">
-        <table id="pd-table" class="data">
-          <thead><tr><th class="l">Hour (local)</th><th>Average</th><th>Low</th><th>High</th><th>Range</th><th>Volume (div)</th></tr></thead>
-          <tbody></tbody>
-        </table>
+        <table id="pd-table" class="data"><thead><tr></tr></thead><tbody></tbody></table>
       </div>
     </details>
   </section>
 
-  <!-- Flips ---------------------------------------------------------->
+  <!-- My flips -------------------------------------------------------->
   <section id="tab-flips" class="tab" hidden>
+    <p class="intro" data-text="flips.intro"></p>
     <div class="tiles">
-      <div class="tile"><div class="tile-label">Realised profit</div><div class="tile-value" id="fl-real">–</div></div>
-      <div class="tile"><div class="tile-label">Unrealised (open, at current prices)</div><div class="tile-value" id="fl-unreal">–</div></div>
-      <div class="tile"><div class="tile-label">Open flips</div><div class="tile-value" id="fl-open">–</div></div>
+      <div class="tile"><div class="tile-label" data-text="flips.real"></div><div class="tile-value" id="fl-real">–</div></div>
+      <div class="tile"><div class="tile-label" data-text="flips.unreal"></div><div class="tile-value" id="fl-unreal">–</div></div>
+      <div class="tile"><div class="tile-label" data-text="flips.open"></div><div class="tile-value" id="fl-open">–</div></div>
     </div>
     <form id="fl-form" class="flip-form" autocomplete="off">
-      <label>Paid with <input name="base" list="item-list" required placeholder="Divine Orb"></label>
-      <label>Amount paid <input name="spent" type="number" step="any" min="0" required></label>
-      <label>Bought <input name="target" list="item-list" required placeholder="Exalted Orb"></label>
-      <label>Amount bought <input name="qty" type="number" step="any" min="0" required></label>
-      <label>Sold back for <input name="received" type="number" step="any" min="0" placeholder="leave empty if open"></label>
-      <label class="wide">Note <input name="note" maxlength="500"></label>
-      <button type="submit">Add flip</button>
+      <span data-text="flips.f1"></span>
+      <input name="spent" type="number" step="any" min="0" required aria-label="amount paid" class="amt">
+      <input name="base" list="item-list" required aria-label="currency paid" placeholder="Divine Orb">
+      <span data-text="flips.f2"></span>
+      <input name="qty" type="number" step="any" min="0" required aria-label="amount bought" class="amt">
+      <input name="target" list="item-list" required aria-label="item bought" placeholder="Exalted Orb">
+      <span class="muted" data-text="flips.f3"></span>
+      <input name="received" type="number" step="any" min="0" aria-label="amount sold back for" class="amt" placeholder="–">
+      <input name="note" maxlength="500" aria-label="note" class="note">
+      <button type="submit" data-text="flips.add"></button>
       <span id="fl-error" class="error" role="alert"></span>
     </form>
     <datalist id="item-list"></datalist>
     <div class="table-wrap">
-      <table id="fl-table" class="data">
-        <thead><tr>
-          <th class="l">Date</th><th class="l">Flip</th><th>Paid</th><th>Bought</th><th>Sold for</th>
-          <th>Profit</th><th>Profit (div)</th><th class="l">Note</th><th></th>
-        </tr></thead>
-        <tbody></tbody>
-      </table>
+      <table id="fl-table" class="data"><thead><tr></tr></thead><tbody></tbody></table>
     </div>
   </section>
 </main>
 
-<footer>
-  Data: GGG public currency-exchange digests (hourly), item names from RePoE, icons from poe.ninja.
-  Read-only advisory tool: it never touches the game client.
-</footer>
+<footer data-text="footer"></footer>
 <script src="/app.js"></script>
 </body>
 </html>

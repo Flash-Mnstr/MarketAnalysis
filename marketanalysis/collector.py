@@ -87,7 +87,7 @@ class Collector:
         for i, h in enumerate(wanted):  # newest first, so the dashboard is useful early
             if self._stop.is_set():
                 return
-            self._set("syncing", f"hour {i + 1}/{len(wanted)}", missing=missing)
+            self._set("syncing", f"{i + 1} of {len(wanted)} hours", missing=missing)
             try:
                 res = sources.fetch_hour(h)
             except Exception as e:

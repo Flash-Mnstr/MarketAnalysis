@@ -12,10 +12,29 @@ Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of his
 
 | Tab | What it's for |
 |---|---|
-| **Spreads** | Every traded pair, ranked by *edge × √volume*. Edge is how far from the hourly average real trades happened (nearer side, because the far side is often a fat-finger fill). Swing is the typical hour-to-hour price move. |
-| **Triangles** | Three-currency loops (e.g. Chaos → Exalted → Divine → Chaos) whose average rates multiply to more than 1, plus **held**: in how many hours the gap appeared. |
-| **Pair detail** | Hourly chart of the average rate with the low–high band, plus volume, and a table view. |
-| **Flip log** | Record your flips; realised and unrealised profit in Divine Orbs. |
+| **Flip opportunities** | Currency pairs where prices move enough to buy low and sell high, best first. |
+| **Trade loops** | Chains of three trades (e.g. c → ex → div → c) that end with more than you started with, written out as steps. |
+| **Price history** | Hourly chart of a pair: average price, cheapest to most expensive trade, and amount traded. |
+| **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. |
+
+Each tab can be opened directly: `#opportunities`, `#loops`, `#history`, `#flips`.
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| **Confidence** | How much to trust a row. ● *Strong*: steady over many hours with plenty of trading. ◐ *Worth checking*: comes and goes, or thin trading. ○ *Probably noise*: seen briefly or barely traded. |
+| **Average price** | Average traded price over the period you picked, e.g. `1 div = 266.7 ex`. |
+| **Last hour** | Average price in the most recent hour, with the change against the period average. |
+| **Room to flip** | How far from the average price trades happened, on the closer side (the far side is often a misclick). Roughly the margin a flip can make. |
+| **Hourly move** | How much the average price typically changes from one hour to the next. |
+| **Traded per hour** | Average amount traded per hour, valued in Divine Orbs. |
+| **Orders waiting** | Value of the orders listed on the thinner side of the order book, in Divine Orbs. |
+| **Opportunity** | Room to flip × √(traded per hour), shown as 1–5 stars relative to the rest of the list. |
+| **Seen in X of Y hours** | For a trade loop: in how many separate hours it paid in the same direction. |
+| **Short names** | div = Divine Orb, ex = Exalted Orb, c = Chaos Orb, annul = Orb of Annulment, and so on (list in `app.js`). |
+
+All dashboard wording lives in the `TEXT` object at the top of `marketanalysis/static/app.js`.
 
 ## Data sources
 
