@@ -3,6 +3,8 @@
 A local browser dashboard for flipping on the Path of Exile 2 currency exchange.
 Pure Python standard library, so there's nothing to install beyond Python 3.10+.
 
+![The Opportunities tab: a list of currency pairs on the left, and the chosen pair's price chart, key numbers, trade loops and a quick flip form on the right](docs/screenshot.png)
+
 ```
 python3 -m marketanalysis
 ```
@@ -12,12 +14,11 @@ Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of his
 
 | Tab | What it's for |
 |---|---|
-| **Flip opportunities** | Currency pairs where prices move enough to buy low and sell high, best first. |
+| **Opportunities** | On the left, currency pairs where prices move enough to buy low and sell high, best first. Pick one to see on the right its hourly price chart (average price, cheapest to most expensive trade, amount traded), its key numbers, the trade loops it is part of, and a quick form to write down a flip. |
 | **Trade loops** | Chains of three trades (e.g. c → ex → div → c) that end with more than you started with, written out as steps. |
-| **Price history** | Hourly chart of a pair: average price, cheapest to most expensive trade, and amount traded. |
 | **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. |
 
-Each tab can be opened directly: `#opportunities`, `#loops`, `#history`, `#flips`.
+Each tab can be opened directly: `#opportunities`, `#loops`, `#flips` (old `#history` links open Opportunities).
 
 ## Glossary
 

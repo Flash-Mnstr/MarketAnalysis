@@ -12,7 +12,7 @@ const TEXT = {
     "Prices: Grinding Gear Games' public currency exchange data, updated hourly. Item names: RePoE. Icons: poe.ninja. " +
     "This tool only reads public data. It never touches the game.",
 
-  tabs: { spreads: "Flip opportunities", triangles: "Trade loops", pair: "Price history", flips: "My flips" },
+  tabs: { spreads: "Opportunities", triangles: "Trade loops", flips: "My flips" },
 
   status: {
     league: (lg) => `${lg} league`,
@@ -41,7 +41,12 @@ const TEXT = {
     window: "Look at the last",
     minVol: "Only pairs trading at least (div per hour)",
     search: "Find an item",
-    searchPlaceholder: "e.g. exalted",
+    searchPlaceholder: "Find an item…",
+    minVolShort: "Min div per hour",
+    sortBy: "Sort by",
+    listPair: "Pair",
+    sorts: { score: "Opportunity", edge: "Room to flip", vol_h: "Traded per hour", trend: "Last hour change", name: "Name" },
+    metric: { score: "Room to flip", edge: "Room to flip", vol_h: "Traded/h", trend: "Last hour", name: "Room to flip" },
     how: // (html)
       "<p>GGG publishes one summary per pair per hour: how much traded, and the cheapest and most expensive trade. " +
       "There is no live order book, so everything here is about the last completed hours.</p>" +
@@ -92,9 +97,9 @@ const TEXT = {
   },
 
   pair: {
-    pick: "Pick a pair on the Flip opportunities tab to see its price history.",
-    window: "Show the last",
-    log: "Add a flip for this pair",
+    pick: "Pick a pair from the list to see its price history.",
+    window: "Chart window",
+    log: "Log a flip for this pair",
     priceCaption: (hi, lo) => `Price of 1 ${hi} in ${lo}, per hour`,
     legendAvg: "Average traded price",
     legendBand: "Cheapest to most expensive trade",
@@ -106,6 +111,12 @@ const TEXT = {
     tipAvg: "Average",
     tipRange: "Cheapest – most expensive",
     tipVol: "Traded",
+    nowLabel: (hi) => `1 ${hi}, last hour`,
+    sub: (seen, hours, vol) => `traded in ${seen} of ${hours} hours · ${vol} div per hour`,
+    loopsTitle: "Loops through this pair",
+    noLoops: "No paying loops go through this pair right now.",
+    allLoops: "See all trade loops →",
+    saved: "Saved. You'll find it under My flips.",
   },
   pairCols: [{ label: "Hour", cls: "l" }, "Average price", "Cheapest trade", "Most expensive trade", "Traded (div)"],
 
@@ -190,7 +201,6 @@ function badge(level) {
   const icon = { strong: "●", check: "◐", noise: "○" }[level];
   return `<span class="badge badge-${level}" title="${esc(c.tip)}"><span aria-hidden="true">${icon}</span> ${esc(c.label)}</span>`;
 }
-const CONF_RANK = { strong: 2, check: 1, noise: 0 };
 
 function stars(n) {
   return `<span class="stars" aria-label="${n} of 5 stars" title="${n} of 5">${"★".repeat(n)}<span class="stars-off">${"★".repeat(5 - n)}</span></span>`;
@@ -217,20 +227,22 @@ function applyText() {
   $("#refresh").textContent = TEXT.refresh;
   $("#refresh").title = TEXT.refreshTip;
   $("#sp-q").placeholder = TEXT.spreads.searchPlaceholder;
-  $("#pd-title").textContent = TEXT.pair.pick;
-  $("#pd-log").textContent = TEXT.pair.log;
+  $("#sp-sort").innerHTML = Object.entries(TEXT.spreads.sorts).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  $("#sp-legend").innerHTML = ["strong", "check", "noise"]
+    .map((l) => `<span title="${esc(TEXT.confidence[l].tip)}"><span class="dot-ind dot-${l}"></span>${esc(TEXT.confidence[l].label)}</span>`)
+    .join("");
+  $("#pd-hours-group").setAttribute("aria-label", TEXT.pair.window);
   $("#pd-price").setAttribute("aria-label", TEXT.pair.ariaPrice);
   $("#pd-vol").setAttribute("aria-label", TEXT.pair.ariaVol);
   $("#fl-form").note.placeholder = TEXT.flips.notePlaceholder;
-  headerRow($("#sp-table thead tr"), TEXT.spreadCols);
   headerRow($("#pd-table thead tr"), TEXT.pairCols);
   headerRow($("#fl-table thead tr"), TEXT.flipCols);
-  $('#sp-table th[data-k="score"]').classList.add("sorted", "desc");
 }
 
 // ---------- tabs ------------------------------------------------------
 const loaders = {};
-const TAB_HASH = { spreads: "opportunities", triangles: "loops", pair: "history", flips: "flips" };
+const TAB_HASH = { spreads: "opportunities", triangles: "loops", flips: "flips" };
+const OLD_HASH = { history: "spreads" }; // the old Price history tab now lives in Opportunities
 function showTab(name) {
   if (location.hash !== `#${TAB_HASH[name]}`) history.replaceState(null, "", `#${TAB_HASH[name]}`);
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
@@ -290,7 +302,6 @@ setInterval(loadStatus, 15000);
 
 // ---------- flip opportunities ----------------------------------------
 let spRows = [];
-let spSort = { k: "score", dir: -1 };
 
 function pairConfidence(p, windowHours) {
   const coverage = p.hours / windowHours;
@@ -302,7 +313,6 @@ function pairConfidence(p, windowHours) {
 loaders.spreads = async () => {
   const hours = +$("#sp-hours").value;
   const q = new URLSearchParams({ hours, min_vol: $("#sp-minvol").value || 0, q: $("#sp-q").value });
-  const tbody = $("#sp-table tbody");
   try {
     const j = await api(`/api/pairs?${q}`);
     Object.assign(ITEMS, j.items);
@@ -311,65 +321,65 @@ loaders.spreads = async () => {
     const rank = new Map(sorted.map((p, i) => [p, i / Math.max(1, sorted.length)]));
     spRows = j.pairs.map((p) => {
       const r = rank.get(p);
-      const conf = pairConfidence(p, hours);
       return {
         ...p,
+        key: `${p.a}|${p.b}`,
         name: `${itemName(p.hi)} ${itemName(p.lo)}`,
-        level: conf,
-        conf: CONF_RANK[conf] + p.score / 1e6, // sort by confidence, then score
+        level: pairConfidence(p, hours),
+        window: hours,
         stars: r < 0.05 ? 5 : r < 0.15 ? 4 : r < 0.35 ? 3 : r < 0.65 ? 2 : 1,
       };
     });
     renderSpreads();
+    const cur = currentPair && spRows.find((p) => p.key === currentPair.key);
+    if (cur) showPairStats(cur);
+    else if (spRows.length) selectPair(sortedRows()[0]);
+    else loaders.pair();
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="9" class="l error">${esc(TEXT.status.error(e.message))}</td></tr>`;
+    $("#sp-list").innerHTML = `<p class="error">${esc(TEXT.status.error(e.message))}</p>`;
   }
 };
 
-function renderSpreads() {
-  const { k, dir } = spSort;
-  const rows = [...spRows].sort((a, b) => {
+function sortedRows() {
+  const k = $("#sp-sort").value || "score";
+  const dir = k === "name" ? 1 : -1;
+  return [...spRows].sort((a, b) => {
     const x = a[k], y = b[k];
     if (typeof x === "string") return dir * x.localeCompare(y);
     return dir * ((x ?? -Infinity) - (y ?? -Infinity));
   });
-  const tbody = $("#sp-table tbody");
-  if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="9" class="l muted">${esc(TEXT.spreads.empty)}</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = rows
-    .map(
-      (p, i) => `<tr class="click" data-i="${i}">
-      <td class="l">${itemHtml(p.hi)}<span class="sep">/</span>${itemHtml(p.lo)}</td>
-      <td class="l">${badge(p.level)}</td>
-      <td title="${esc(TEXT.spreads.priceTip(short(p.lo), itemName(p.hi)))}">${priceText(p.hi, p.lo, p.price)}</td>
-      <td>${num(p.last)} <span class="${cls(p.trend)}">${p.trend == null ? "" : `(${signed(p.trend, (x) => pct(x))})`}</span></td>
-      <td>${pct(p.edge)}</td>
-      <td>${pct(p.swing)}</td>
-      <td>${num(p.vol_h)} div</td>
-      <td>${num(p.depth)} div</td>
-      <td>${stars(p.stars)}</td>
-    </tr>`
-    )
-    .join("");
-  tbody.querySelectorAll("tr.click").forEach((tr) =>
-    tr.addEventListener("click", () => {
-      const p = rows[+tr.dataset.i];
-      openPair(p.a, p.b);
-    })
-  );
 }
 
-$("#sp-table thead").addEventListener("click", (ev) => {
-  const th = ev.target.closest("th[data-k]");
-  if (!th) return;
-  const k = th.dataset.k;
-  spSort = { k, dir: spSort.k === k ? -spSort.dir : k === "name" ? 1 : -1 };
-  document.querySelectorAll("#sp-table th").forEach((t) => t.classList.remove("sorted", "asc", "desc"));
-  th.classList.add("sorted", spSort.dir > 0 ? "asc" : "desc");
-  renderSpreads();
-});
+function metricText(p, k) {
+  if (k === "vol_h") return `${num(p.vol_h)}`;
+  if (k === "trend") return p.trend == null ? "–" : signed(p.trend, (x) => pct(x));
+  return pct(p.edge);
+}
+
+function renderSpreads() {
+  const k = $("#sp-sort").value || "score";
+  $("#sp-metric").textContent = TEXT.spreads.metric[k];
+  const rows = sortedRows();
+  const list = $("#sp-list");
+  if (!rows.length) {
+    list.innerHTML = `<p class="muted">${esc(TEXT.spreads.empty)}</p>`;
+    return;
+  }
+  list.innerHTML = rows
+    .map((p, i) => {
+      const label = `${itemName(p.hi)} ↔ ${itemName(p.lo)}`;
+      const cur = currentPair?.key === p.key;
+      const mcls = k === "trend" ? ` ${cls(p.trend)}` : "";
+      return `<button type="button" class="pair-row ${p.level}" data-i="${i}" aria-current="${cur}" title="${esc(label)} · ${esc(TEXT.confidence[p.level].label)}">
+        <span class="dot-ind dot-${p.level}" aria-hidden="true"></span>
+        <span class="pair-name">${esc(label)}</span>
+        <span class="pair-metric${mcls}">${metricText(p, k)}</span>
+      </button>`;
+    })
+    .join("");
+  list.querySelectorAll(".pair-row").forEach((b) => b.addEventListener("click", () => selectPair(rows[+b.dataset.i])));
+}
+
 let spTimer;
 ["#sp-hours", "#sp-minvol", "#sp-q"].forEach((s) =>
   $(s).addEventListener("input", () => {
@@ -377,6 +387,124 @@ let spTimer;
     spTimer = setTimeout(loaders.spreads, 300);
   })
 );
+$("#sp-sort").addEventListener("input", renderSpreads);
+
+// ---------- pair details ----------------------------------------------
+let currentPair = null; // {a, b, key}
+let pairHours = 72;
+
+function selectPair(p) {
+  currentPair = { a: p.a, b: p.b, key: p.key };
+  document.querySelectorAll(".pair-row").forEach((b) => b.setAttribute("aria-current", "false"));
+  const rows = sortedRows();
+  const i = rows.findIndex((r) => r.key === p.key);
+  const btn = document.querySelector(`.pair-row[data-i="${i}"]`);
+  if (btn) btn.setAttribute("aria-current", "true");
+  showPairStats(p);
+  loaders.pair();
+}
+
+function showPairStats(p) {
+  const C = Object.fromEntries(TEXT.spreadCols.map((c) => [c.k, c]));
+  const stat = (k, v) => `<div title="${esc(C[k].tip)}"><div class="stat-label">${esc(C[k].label)}</div><div class="stat-value">${v}</div></div>`;
+  $("#pd-sub").innerHTML = `${badge(p.level)} · ${esc(TEXT.pair.sub(p.hours, p.window, num(p.vol_h)))}`;
+  $("#pd-stats").innerHTML =
+    stat("price", priceText(p.hi, p.lo, p.price)) +
+    stat("edge", pct(p.edge)) +
+    stat("swing", pct(p.swing)) +
+    stat("vol_h", `${num(p.vol_h)} div`) +
+    stat("depth", `${num(p.depth)} div`) +
+    stat("score", stars(p.stars));
+  $("#pd-now-label").textContent = TEXT.pair.nowLabel(itemName(p.hi));
+  const trend = p.trend == null ? "" : ` <span class="trend ${cls(p.trend)}">${signed(p.trend, (x) => pct(x))}</span>`;
+  $("#pd-now").innerHTML = `${num(p.last)}${unit(p.lo)}${trend}`;
+}
+
+document.querySelectorAll("#pd-hours-group button").forEach((b) =>
+  b.addEventListener("click", () => {
+    pairHours = +b.dataset.h;
+    document.querySelectorAll("#pd-hours-group button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    loaders.pair();
+  })
+);
+
+let pairInfo = null; // {hi, lo} of the pair on screen, for the quick form
+loaders.pair = async () => {
+  const has = !!currentPair;
+  $("#pd-empty").hidden = has;
+  $("#pd-body").hidden = !has;
+  if (!has) return;
+  const P = TEXT.pair;
+  const q = new URLSearchParams({ a: currentPair.a, b: currentPair.b, hours: pairHours });
+  const j = await api(`/api/pair?${q}`);
+  Object.assign(ITEMS, j.items);
+  pairInfo = { hi: j.hi, lo: j.lo };
+  $("#pd-title").innerHTML = `${itemHtml(j.hi)}<span class="sep">↔</span>${itemHtml(j.lo)}`;
+  $("#pd-cap-price").textContent = P.priceCaption(short(j.hi), short(j.lo));
+  $("#pd-legend").innerHTML =
+    `<span><span class="sw" style="background:var(--series-1)"></span>${esc(P.legendAvg)}</span>` +
+    `<span><span class="sw" style="background:var(--series-1-band)"></span>${esc(P.legendBand)}</span>`;
+  $("#pd-form-base").textContent = short(j.lo);
+  $("#pd-form-target").textContent = short(j.hi);
+  $("#pd-form").spent.setAttribute("aria-label", `${itemName(j.lo)} paid`);
+  $("#pd-form").qty.setAttribute("aria-label", `${itemName(j.hi)} bought`);
+  $("#pd-form-msg").textContent = "";
+  drawPair(j.history, short(j.lo));
+  $("#pd-table tbody").innerHTML = [...j.history]
+    .reverse()
+    .map((h) => `<tr><td class="l">${hourLabel(h.hour)}</td><td>${num(h.avg)}</td><td>${num(h.lo)}</td><td>${num(h.hi)}</td><td>${num(h.vol)}</td></tr>`)
+    .join("");
+  showPairLoops(j.hi, j.lo);
+};
+
+// Loops through the chosen pair, from the Trade loops defaults; refetched when a new hour arrives.
+let loopCache = { hour: undefined, list: [] };
+async function showPairLoops(a, b) {
+  const box = $("#pd-loops");
+  try {
+    if (loopCache.hour !== lastHourSeen) {
+      const j = await api("/api/triangles");
+      Object.assign(ITEMS, j.items);
+      loopCache = { hour: lastHourSeen, list: j.triangles };
+    }
+    const mine = loopCache.list.filter((t) => t.cycle.includes(a) && t.cycle.includes(b)).slice(0, 3);
+    const L = TEXT.loops;
+    box.innerHTML =
+      (mine.length
+        ? mine
+            .map((t) => {
+              const chain = [...t.cycle, t.cycle[0]].map((id) => esc(short(id))).join(" → ");
+              return `<div class="mini-loop"><span>${chain}<br><span class="muted small">${esc(L.seen(t.held, t.hours))}</span></span><span class="gain">${esc(signed(t.gap, (x) => pct(x)))}</span></div>`;
+            })
+            .join("")
+        : `<p class="muted">${esc(TEXT.pair.noLoops)}</p>`) +
+      `<p class="small"><a href="#loops" id="pd-all-loops">${esc(TEXT.pair.allLoops)}</a></p>`;
+    $("#pd-all-loops").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      showTab("triangles");
+    });
+  } catch (e) {
+    box.innerHTML = `<p class="error">${esc(TEXT.status.error(e.message))}</p>`;
+  }
+}
+
+$("#pd-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const msg = $("#pd-form-msg");
+  msg.className = "small";
+  try {
+    await api("/api/flips", {
+      method: "POST",
+      body: JSON.stringify({ base: pairInfo.lo, target: pairInfo.hi, spent: f.spent.value, qty: f.qty.value }),
+    });
+    f.reset();
+    msg.textContent = TEXT.pair.saved;
+  } catch (e) {
+    msg.className = "small error";
+    msg.textContent = e.message;
+  }
+});
 
 // ---------- trade loops -----------------------------------------------
 function loopConfidence(t) {
@@ -435,41 +563,7 @@ let trTimer;
   })
 );
 
-// ---------- price history ---------------------------------------------
-let currentPair = null;
-function openPair(a, b) {
-  currentPair = { a, b };
-  showTab("pair");
-}
-$("#pd-hours").addEventListener("input", () => loaders.pair());
-
-loaders.pair = async () => {
-  if (!currentPair) return;
-  const P = TEXT.pair;
-  const q = new URLSearchParams({ ...currentPair, hours: $("#pd-hours").value });
-  const j = await api(`/api/pair?${q}`);
-  Object.assign(ITEMS, j.items);
-  $("#pd-title").innerHTML = `${itemHtml(j.hi)}<span class="sep">/</span>${itemHtml(j.lo)}`;
-  $("#pd-cap-price").textContent = P.priceCaption(short(j.hi), short(j.lo));
-  $("#pd-legend").innerHTML =
-    `<span><span class="sw" style="background:var(--series-1)"></span>${esc(P.legendAvg)}</span>` +
-    `<span><span class="sw" style="background:var(--series-1-band)"></span>${esc(P.legendBand)}</span>`;
-  const btn = $("#pd-log");
-  btn.disabled = false;
-  btn.onclick = () => {
-    const f = $("#fl-form");
-    f.base.value = itemName(j.lo);
-    f.target.value = itemName(j.hi);
-    showTab("flips");
-    f.spent.focus();
-  };
-  drawPair(j.history, short(j.lo));
-  $("#pd-table tbody").innerHTML = [...j.history]
-    .reverse()
-    .map((h) => `<tr><td class="l">${hourLabel(h.hour)}</td><td>${num(h.avg)}</td><td>${num(h.lo)}</td><td>${num(h.hi)}</td><td>${num(h.vol)}</td></tr>`)
-    .join("");
-};
-
+// ---------- chart drawing -------------------------------------------
 function niceTicks(lo, hi, n = 5) {
   const span = hi - lo || Math.abs(hi) || 1;
   const step0 = span / n;
@@ -483,7 +577,7 @@ function niceTicks(lo, hi, n = 5) {
 function drawPair(hist, unit) {
   const P = TEXT.pair;
   const svgP = $("#pd-price"), svgV = $("#pd-vol");
-  const W = svgP.clientWidth || 900, HP = 280, HV = 120;
+  const W = svgP.clientWidth || 900, HP = 240, HV = 100;
   const m = { l: 64, r: 16, t: 8, b: 22 };
   svgP.setAttribute("viewBox", `0 0 ${W} ${HP}`);
   svgV.setAttribute("viewBox", `0 0 ${W} ${HV}`);
@@ -564,8 +658,12 @@ function drawPair(hist, unit) {
     svg.onmouseleave = onLeave;
   }
 }
+let resizeTimer;
 window.addEventListener("resize", () => {
-  if (!$("#tab-pair").hidden) loaders.pair();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!$("#tab-spreads").hidden && currentPair) loaders.pair();
+  }, 200);
 });
 
 // ---------- my flips --------------------------------------------------
@@ -663,4 +761,5 @@ $("#fl-form").addEventListener("submit", async (ev) => {
 // ---------- boot ------------------------------------------------------
 applyText();
 loadStatus();
-showTab(Object.keys(TAB_HASH).find((k) => `#${TAB_HASH[k]}` === location.hash) || "spreads");
+const hashName = location.hash.slice(1);
+showTab(Object.keys(TAB_HASH).find((k) => TAB_HASH[k] === hashName) || OLD_HASH[hashName] || "spreads");
