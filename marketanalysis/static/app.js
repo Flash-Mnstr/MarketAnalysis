@@ -46,6 +46,30 @@ const TEXT = {
     minVolShort: "Min div per hour",
     sortBy: "Sort by",
     category: "Category",
+    payWith: "Pay with",
+    payAny: "Any currency",
+    payTip: "Only pairs traded against this currency: the one you buy with and get back when you sell.",
+    // The three hub currencies (server: sources.HUBS).
+    hubs: [
+      ["Metadata/Items/Currency/CurrencyModValues", "Divine Orb"],
+      ["Metadata/Items/Currency/CurrencyRerollRare", "Chaos Orb"],
+      ["Metadata/Items/Currency/CurrencyAddModToRare", "Exalted Orb"],
+    ],
+    recommended: "Recommended:",
+    // Starting points for flipping with one currency, from what the market looks like: busy pairs whose
+    // margin is worth the gold. Divine pairs cost far less gold per profit, so their gold limit is tighter.
+    presets: {
+      divine: {
+        label: "Flip with Divine",
+        tip: "Pairs traded against Divine Orbs, at least 50 div traded per hour, at most 20k gold per div of profit, best opportunities first.",
+        pay: "Metadata/Items/Currency/CurrencyModValues", minvol: 50, maxgold: 20, sort: "score",
+      },
+      chaos: {
+        label: "Flip with Chaos",
+        tip: "Pairs traded against Chaos Orbs, at least 20 div traded per hour, at most 50k gold per div of profit, best opportunities first.",
+        pay: "Metadata/Items/Currency/CurrencyRerollRare", minvol: 20, maxgold: 50, sort: "score",
+      },
+    },
     allCategories: "All categories",
     // The in-game exchange tabs, in the game's order. Keys match sources.CATEGORIES on the server.
     categories: [
@@ -291,6 +315,14 @@ function applyText() {
   $("#sp-cat").innerHTML = [["", TEXT.spreads.allCategories], ...TEXT.spreads.categories]
     .map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
   $("#sp-cat").title = TEXT.spreads.categoryTip;
+  $("#sp-pay").title = TEXT.spreads.payTip;
+  $("#sp-pay").innerHTML = `<option value="">${esc(TEXT.spreads.payAny)}</option>` +
+    TEXT.spreads.hubs.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join("");
+  document.querySelectorAll("[data-preset]").forEach((b) => {
+    const p = TEXT.spreads.presets[b.dataset.preset];
+    b.textContent = p.label;
+    b.title = p.tip;
+  });
   $("#sp-maxgold").title = TEXT.spreads.maxGoldTip;
   $("#sp-legend").innerHTML = ["strong", "check", "noise"]
     .map((l) => `<span title="${esc(TEXT.confidence[l].tip)}"><span class="dot-ind dot-${l}"></span>${esc(TEXT.confidence[l].label)}</span>`)
@@ -378,7 +410,11 @@ function pairConfidence(p, windowHours) {
 loaders.spreads = async () => {
   const hours = +$("#sp-hours").value;
   const maxGold = +$("#sp-maxgold").value || 0;
-  const q = new URLSearchParams({ hours, min_vol: $("#sp-minvol").value || 0, max_gold: maxGold * 1000, q: $("#sp-q").value, cat: $("#sp-cat").value });
+  markPreset();
+  const q = new URLSearchParams({
+    hours, min_vol: $("#sp-minvol").value || 0, max_gold: maxGold * 1000,
+    q: $("#sp-q").value, cat: $("#sp-cat").value, pay: $("#sp-pay").value,
+  });
   try {
     const j = await api(`/api/pairs?${q}`);
     Object.assign(ITEMS, j.items);
@@ -467,8 +503,32 @@ let spTimer;
     spTimer = setTimeout(loaders.spreads, 300);
   })
 );
-$("#sp-sort").addEventListener("input", renderSpreads);
+$("#sp-sort").addEventListener("input", () => {
+  markPreset();
+  renderSpreads();
+});
 $("#sp-cat").addEventListener("input", () => loaders.spreads());
+$("#sp-pay").addEventListener("input", () => loaders.spreads());
+
+// Recommended presets fill in the filters; a preset shows as pressed while the filters still match it.
+document.querySelectorAll("[data-preset]").forEach((b) =>
+  b.addEventListener("click", () => {
+    const p = TEXT.spreads.presets[b.dataset.preset];
+    $("#sp-pay").value = p.pay;
+    $("#sp-minvol").value = p.minvol;
+    $("#sp-maxgold").value = p.maxgold;
+    $("#sp-sort").value = p.sort;
+    loaders.spreads();
+  })
+);
+function markPreset() {
+  document.querySelectorAll("[data-preset]").forEach((b) => {
+    const p = TEXT.spreads.presets[b.dataset.preset];
+    const on = $("#sp-pay").value === p.pay && +$("#sp-minvol").value === p.minvol &&
+      +$("#sp-maxgold").value === p.maxgold && $("#sp-sort").value === p.sort;
+    b.setAttribute("aria-pressed", on);
+  });
+}
 
 // ---------- pair details ----------------------------------------------
 let currentPair = null; // {a, b, key}

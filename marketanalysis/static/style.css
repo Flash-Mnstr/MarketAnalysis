@@ -223,3 +223,8 @@ input.from-shot { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accen
 .with-unit { display: flex; align-items: center; gap: 6px; }
 .unit-k { color: var(--text-2); white-space: nowrap; }
 #sp-maxgold { width: 100px; }
+
+/* Recommended filter presets above the Opportunities filters */
+.presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 12px; color: var(--text-2); }
+.preset { padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+.preset[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
