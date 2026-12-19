@@ -1,0 +1,281 @@
+"""Local HTTP server: JSON API + static dashboard (stdlib only)."""
+
+import json
+import logging
+import re
+import time
+from functools import lru_cache
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import analysis
+from .collector import Collector
+from .store import Store
+
+log = logging.getLogger(__name__)
+STATIC = Path(__file__).parent / "static"
+CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css"}
+HOUR = 3600
+
+
+class App:
+    def __init__(self, store: Store, collector: Collector):
+        self.store = store
+        self.collector = collector
+
+    # Results are cached per (league, newest stored hour, hour count, params);
+    # a new hour changes the key, so stale results simply age out.
+    def _key(self):
+        lg = self.collector.league
+        hours = self.store.hours(lg) if lg else []
+        return lg, (hours[-1] if hours else 0), len(hours)
+
+    def _rows(self, league, newest, hours):
+        return self.store.markets_since(league, newest - (hours - 1) * HOUR)
+
+    @lru_cache(maxsize=32)
+    def _pairs(self, key, hours, min_vol):
+        league, newest, _n = key
+        return analysis.pair_stats(self._rows(league, newest, hours), hours, min_vol)
+
+    @lru_cache(maxsize=32)
+    def _tri(self, key, hours, min_vol, min_gap, max_gap):
+        league, newest, _n = key
+        _p, val = self._pairs(key, 24, 0.0)  # value items on a stable 24h basis
+        return analysis.triangles(self._rows(league, newest, hours), hours, min_vol, min_gap, val, max_gap)
+
+    def names(self):
+        return self.store.items()
+
+    # ---- endpoints -----------------------------------------------------
+    def status(self, _q):
+        lg = self.collector.league
+        hours = self.store.hours(lg) if lg else []
+        return {
+            "league": lg,
+            "collector": self.collector.status,
+            "hours": len(hours),
+            "first_hour": hours[0] if hours else None,
+            "last_hour": hours[-1] if hours else None,
+            "history_hours": self.collector.history_hours,
+            "now": int(time.time()),
+        }
+
+    def pairs(self, q):
+        hours = _int(q, "hours", 24, 1, 168)
+        min_vol = _float(q, "min_vol", 1.0)
+        key = self._key()
+        if not key[0] or not key[1]:
+            return {"pairs": [], "items": {}}
+        stats, val = self._pairs(key, hours, min_vol)
+        search = q.get("q", [""])[0].strip().lower()
+        names = self.names()
+        res = []
+        for p in stats:
+            hn, ln = _name(names, p["hi"]), _name(names, p["lo"])
+            if search and search not in hn.lower() and search not in ln.lower():
+                continue
+            res.append(p)
+            if len(res) >= 500:
+                break
+        used = {i for p in res for i in (p["hi"], p["lo"])}
+        return {"pairs": res, "items": _items(names, used, val)}
+
+    def triangles(self, q):
+        hours = _int(q, "hours", 6, 1, 24)
+        min_vol = _float(q, "min_vol", 20.0)
+        min_gap = _float(q, "min_gap", 1.0) / 100
+        max_gap = _float(q, "max_gap", 50.0) / 100
+        key = self._key()
+        if not key[0] or not key[1]:
+            return {"triangles": [], "items": {}}
+        tri = self._tri(key, hours, min_vol, min_gap, max_gap)
+        _p, val = self._pairs(key, 24, 0.0)
+        used = {i for t in tri for i in t["cycle"]}
+        return {"triangles": tri, "items": _items(self.names(), used, val)}
+
+    def pair(self, q):
+        a, b = sorted([q.get("a", [""])[0], q.get("b", [""])[0]])
+        hours = _int(q, "hours", 72, 1, 168)
+        key = self._key()
+        if not key[0] or not key[1]:
+            return {"history": []}
+        league, newest, _n = key
+        _p, val = self._pairs(key, 24, 0.0)
+        hi_item = a if val.get(a, 0) >= val.get(b, 0) else b
+        lo_item = b if hi_item == a else a
+        rows = self.store.pair_history(league, a, b, newest - (hours - 1) * HOUR)
+        return {
+            "hi": hi_item, "lo": lo_item,
+            "history": analysis.pair_history(rows, hi_item, val),
+            "items": _items(self.names(), {a, b}, val),
+        }
+
+    def items(self, _q):
+        key = self._key()
+        if not key[0] or not key[1]:
+            return {"items": {}}
+        _p, val = self._pairs(key, 24, 0.0)
+        return {"items": _items(self.names(), set(val), val)}
+
+    # ---- flips ---------------------------------------------------------
+    def flips(self, _q):
+        lg = self.collector.league
+        rows = self.store.query("SELECT * FROM flips WHERE league=? ORDER BY created_at DESC", (lg,))
+        key = self._key()
+        val = self._pairs(key, 24, 0.0)[1] if key[0] and key[1] else {}
+        out = []
+        for r in rows:
+            f = dict(r)
+            bv = val.get(f["base"])
+            if f["received"] is not None:
+                f["profit"] = f["received"] - f["spent"]
+            elif bv and val.get(f["target"]):
+                # Unrealised: what the target is worth now, in base.
+                f["profit"] = f["qty"] * val[f["target"]] / bv - f["spent"]
+                f["unrealised"] = True
+            else:
+                f["profit"] = None
+            f["profit_div"] = f["profit"] * bv if f["profit"] is not None and bv else None
+            out.append(f)
+        used = {i for f in out for i in (f["base"], f["target"])}
+        return {"flips": out, "items": _items(self.names(), used, val)}
+
+    def add_flip(self, body):
+        for k in ("base", "target", "spent", "qty"):
+            if k not in body or body[k] in ("", None):
+                raise ValueError(f"missing {k}")
+        spent, qty = float(body["spent"]), float(body["qty"])
+        received = body.get("received")
+        received = float(received) if received not in (None, "") else None
+        if spent <= 0 or qty <= 0:
+            raise ValueError("amounts must be positive")
+        now = int(time.time())
+        fid = self.store.execute(
+            "INSERT INTO flips (created_at, league, base, target, spent, qty, received, closed_at, note) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (now, self.collector.league, body["base"], body["target"], spent, qty, received,
+             now if received is not None else None, str(body.get("note", ""))[:500]),
+        )
+        return {"id": fid}
+
+    def close_flip(self, fid, body):
+        received = float(body["received"])
+        self.store.execute(
+            "UPDATE flips SET received=?, closed_at=? WHERE id=?", (received, int(time.time()), fid)
+        )
+        return {"ok": True}
+
+    def delete_flip(self, fid):
+        self.store.execute("DELETE FROM flips WHERE id=?", (fid,))
+        return {"ok": True}
+
+
+def _name(names, item_id):
+    n = names.get(item_id)
+    return n["name"] if n else item_id.rsplit("/", 1)[-1]
+
+
+def _items(names, ids, val):
+    out = {}
+    for i in ids:
+        n = names.get(i) or {}
+        out[i] = {"name": n.get("name") or i.rsplit("/", 1)[-1], "icon": n.get("icon"), "div": val.get(i)}
+    return out
+
+
+def _int(q, k, default, lo, hi):
+    try:
+        return max(lo, min(hi, int(q.get(k, [default])[0])))
+    except ValueError:
+        return default
+
+
+def _float(q, k, default):
+    try:
+        return max(0.0, float(q.get(k, [default])[0]))
+    except ValueError:
+        return default
+
+
+def make_handler(app: App):
+    get_routes = {
+        "/api/status": app.status,
+        "/api/pairs": app.pairs,
+        "/api/triangles": app.triangles,
+        "/api/pair": app.pair,
+        "/api/items": app.items,
+        "/api/flips": app.flips,
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "MarketAnalysis"
+
+        def log_message(self, fmt, *args):
+            log.debug(fmt, *args)
+
+        def _send(self, status, body: bytes, ctype="application/json"):
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, status=HTTPStatus.OK):
+            self._send(status, json.dumps(obj).encode())
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+        def _guard(self, fn, *a):
+            try:
+                self._json(fn(*a))
+            except (ValueError, KeyError, TypeError) as e:
+                self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            except Exception as e:
+                log.exception("request failed")
+                self._json({"error": str(e)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+        def do_GET(self):
+            u = urlsplit(self.path)
+            if u.path in get_routes:
+                return self._guard(get_routes[u.path], parse_qs(u.query))
+            path = "index.html" if u.path in ("/", "") else u.path.lstrip("/")
+            f = (STATIC / path).resolve()
+            if STATIC.resolve() not in f.parents or not f.is_file():
+                return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+            self._send(HTTPStatus.OK, f.read_bytes(), CONTENT_TYPES.get(f.suffix, "application/octet-stream"))
+
+        def do_POST(self):
+            path = urlsplit(self.path).path
+            if path == "/api/refresh":
+                app.collector.refresh_now()
+                return self._json({"ok": True})
+            if path == "/api/flips":
+                return self._guard(lambda: app.add_flip(self._body()))
+            m = re.fullmatch(r"/api/flips/(\d+)/close", path)
+            if m:
+                return self._guard(lambda: app.close_flip(int(m.group(1)), self._body()))
+            self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+
+        def do_DELETE(self):
+            m = re.fullmatch(r"/api/flips/(\d+)", urlsplit(self.path).path)
+            if m:
+                return self._guard(app.delete_flip, int(m.group(1)))
+            self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+
+    return Handler
+
+
+def serve(store: Store, collector: Collector, host: str, port: int) -> None:
+    app = App(store, collector)
+    httpd = ThreadingHTTPServer((host, port), make_handler(app))
+    log.info("dashboard on http://%s:%d", host, port)
+    try:
+        httpd.serve_forever()
+    finally:
+        httpd.server_close()

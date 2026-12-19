@@ -1,0 +1,141 @@
+"""SQLite storage for hourly exchange digests, item names and the flip log."""
+
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+
+CREATE TABLE IF NOT EXISTS hours (
+    league TEXT NOT NULL,
+    hour INTEGER NOT NULL,          -- unix timestamp of the hour start (UTC)
+    fetched_at INTEGER NOT NULL,
+    PRIMARY KEY (league, hour)
+);
+
+-- One row per traded pair per hour. a < b (sorted ids).
+-- Rates are expressed as "a per b" = qty_a / qty_b.
+CREATE TABLE IF NOT EXISTS markets (
+    league TEXT NOT NULL,
+    hour INTEGER NOT NULL,
+    a TEXT NOT NULL,
+    b TEXT NOT NULL,
+    vol_a INTEGER NOT NULL,
+    vol_b INTEGER NOT NULL,
+    lo_rate REAL,                  -- lowest observed a/b in the hour
+    hi_rate REAL,                  -- highest observed a/b in the hour
+    stock_lo_a INTEGER, stock_lo_b INTEGER,
+    stock_hi_a INTEGER, stock_hi_b INTEGER,
+    PRIMARY KEY (league, hour, a, b)
+);
+CREATE INDEX IF NOT EXISTS markets_pair ON markets (league, a, b, hour);
+
+CREATE TABLE IF NOT EXISTS items (
+    id TEXT PRIMARY KEY,           -- Metadata/Items/... path
+    name TEXT NOT NULL,
+    item_class TEXT,
+    icon TEXT
+);
+
+CREATE TABLE IF NOT EXISTS flips (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at INTEGER NOT NULL,
+    league TEXT NOT NULL,
+    base TEXT NOT NULL,            -- item id you paid with and want back
+    target TEXT NOT NULL,          -- item id you bought
+    spent REAL NOT NULL,           -- base spent
+    qty REAL NOT NULL,             -- target received
+    received REAL,                 -- base received when sold (NULL = open)
+    closed_at INTEGER,
+    note TEXT
+);
+"""
+
+
+class Store:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        with self._lock:
+            self._conn.executescript(SCHEMA)
+            self._conn.commit()
+
+    # ---- generic -------------------------------------------------------
+    def query(self, sql: str, params=()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(sql, params).fetchall()
+
+    def execute(self, sql: str, params=()) -> int:
+        with self._lock:
+            cur = self._conn.execute(sql, params)
+            self._conn.commit()
+            return cur.lastrowid
+
+    def get_meta(self, key: str, default=None):
+        rows = self.query("SELECT value FROM meta WHERE key=?", (key,))
+        return rows[0]["value"] if rows else default
+
+    def set_meta(self, key: str, value) -> None:
+        self.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, str(value)))
+
+    # ---- hours / markets ----------------------------------------------
+    def has_hour(self, league: str, hour: int) -> bool:
+        return bool(self.query("SELECT 1 FROM hours WHERE league=? AND hour=?", (league, hour)))
+
+    def save_hour(self, league: str, hour: int, rows: list[tuple]) -> None:
+        with self._lock:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO markets VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                [(league, hour, *r) for r in rows],
+            )
+            self._conn.execute(
+                "INSERT OR REPLACE INTO hours VALUES (?,?,?)", (league, hour, int(time.time()))
+            )
+            self._conn.commit()
+
+    def hours(self, league: str) -> list[int]:
+        return [r["hour"] for r in self.query("SELECT hour FROM hours WHERE league=? ORDER BY hour", (league,))]
+
+    def markets_since(self, league: str, since_hour: int) -> list[sqlite3.Row]:
+        return self.query(
+            "SELECT * FROM markets WHERE league=? AND hour>=? ORDER BY hour", (league, since_hour)
+        )
+
+    def pair_history(self, league: str, a: str, b: str, since_hour: int) -> list[sqlite3.Row]:
+        return self.query(
+            "SELECT * FROM markets WHERE league=? AND a=? AND b=? AND hour>=? ORDER BY hour",
+            (league, a, b, since_hour),
+        )
+
+    def prune(self, league: str, before_hour: int) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM markets WHERE league=? AND hour<?", (league, before_hour))
+            self._conn.execute("DELETE FROM hours WHERE league=? AND hour<?", (league, before_hour))
+            self._conn.commit()
+
+    # ---- items ---------------------------------------------------------
+    def save_items(self, items: list[tuple]) -> None:
+        with self._lock:
+            self._conn.executemany(
+                "INSERT INTO items (id, name, item_class) VALUES (?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET name=excluded.name, item_class=excluded.item_class",
+                items,
+            )
+            self._conn.commit()
+
+    def save_icons(self, icons: dict[str, str]) -> None:
+        with self._lock:
+            self._conn.executemany(
+                "UPDATE items SET icon=? WHERE name=?", [(url, name) for name, url in icons.items()]
+            )
+            self._conn.commit()
+
+    def items(self) -> dict[str, dict]:
+        return {
+            r["id"]: {"name": r["name"], "cls": r["item_class"], "icon": r["icon"]}
+            for r in self.query("SELECT * FROM items")
+        }
