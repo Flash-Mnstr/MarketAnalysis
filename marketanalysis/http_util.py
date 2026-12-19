@@ -1,6 +1,7 @@
 """Small, polite HTTP helper (stdlib only)."""
 
 import gzip
+import io
 import json
 import threading
 import time
@@ -17,6 +18,9 @@ USER_AGENT = (
 
 # Minimum seconds between requests to the same host.
 _MIN_INTERVAL = 1.0
+# Caps on downloaded and decompressed size, to survive a misbehaving upstream.
+MAX_DOWNLOAD = 64 * 1024 * 1024
+MAX_DECOMPRESSED = 256 * 1024 * 1024
 _last_request: dict[str, float] = {}
 _lock = threading.Lock()
 
@@ -36,6 +40,14 @@ def _throttle(host: str) -> None:
         _last_request[host] = time.monotonic()
 
 
+def _gunzip(raw: bytes, url: str) -> bytes:
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as f:
+        out = f.read(MAX_DECOMPRESSED + 1)
+    if len(out) > MAX_DECOMPRESSED:
+        raise ValueError(f"decompressed response from {url} exceeds {MAX_DECOMPRESSED} bytes")
+    return out
+
+
 def get_json(url: str, timeout: float = 30):
     host = urllib.parse.urlsplit(url).hostname or ""
     _throttle(host)
@@ -45,9 +57,11 @@ def get_json(url: str, timeout: float = 30):
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read()
+            raw = resp.read(MAX_DOWNLOAD + 1)
+            if len(raw) > MAX_DOWNLOAD:
+                raise ValueError(f"response from {url} exceeds {MAX_DOWNLOAD} bytes")
             if resp.headers.get("Content-Encoding") == "gzip":
-                raw = gzip.decompress(raw)
+                raw = _gunzip(raw, url)
     except urllib.error.HTTPError as e:
         raise HttpError(e.code, url) from None
     return json.loads(raw)

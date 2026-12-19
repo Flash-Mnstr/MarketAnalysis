@@ -13,6 +13,7 @@ HOUR = 3600
 ITEM_REFRESH = 7 * 24 * HOUR
 ICON_REFRESH = 6 * HOUR
 CHECK_EVERY = 5 * 60
+LEAGUE_REFRESH = 6 * HOUR  # the challenge league changes a few times a year
 PUBLISH_DELAY = 5 * 60  # don't ask for an hour until a few minutes after it ends
 
 
@@ -30,6 +31,7 @@ class Collector:
         self.status = {"state": "starting", "message": "", "fetched": 0, "missing": 0}
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._league_at = 0.0
 
     # ---- public --------------------------------------------------------
     def start(self) -> None:
@@ -51,12 +53,15 @@ class Collector:
         if self._league_arg:
             self.league = self._league_arg
             return
+        if self.league and time.monotonic() - self._league_at < LEAGUE_REFRESH:
+            return
         try:
             leagues = sources.fetch_leagues()
             # poe.ninja lists the current challenge league first.
             if leagues:
                 self.league = leagues[0]
                 self.store.set_meta("league", self.league)
+                self._league_at = time.monotonic()
                 return
         except Exception as e:  # network trouble: fall back to last known
             log.warning("league lookup failed: %s", e)

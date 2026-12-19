@@ -6,6 +6,7 @@
 * poe.ninja for the current league name and item icons.
 """
 
+import math
 from urllib.parse import quote
 
 from .http_util import HttpError, get_json
@@ -45,27 +46,39 @@ def compact_markets(markets: list[dict], league: str) -> list[tuple]:
     """
     rows = []
     for m in markets:
-        if m.get("league") != league:
+        if not isinstance(m, dict) or m.get("league") != league:
             continue
         pair = m.get("market_pair") or []
-        if len(pair) != 2:
+        if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(x, str) for x in pair):
             continue
         a, b = sorted(pair)
-        vol = m.get("volume_traded", {})
-        va, vb = vol.get(a, 0), vol.get(b, 0)
+        vol = _dict(m.get("volume_traded"))
+        va, vb = _num(vol.get(a)), _num(vol.get(b))
         if not va or not vb:
             continue
 
         def rate(d):
-            qa, qb = (d or {}).get(a), (d or {}).get(b)
+            d = _dict(d)
+            qa, qb = _num(d.get(a)), _num(d.get(b))
             return qa / qb if qa and qb else None
 
         lo, hi = rate(m.get("lowest_ratio")), rate(m.get("highest_ratio"))
         if lo is not None and hi is not None and lo > hi:
             lo, hi = hi, lo
-        slo, shi = m.get("lowest_stock", {}), m.get("highest_stock", {})
-        rows.append((a, b, va, vb, lo, hi, slo.get(a), slo.get(b), shi.get(a), shi.get(b)))
+        slo, shi = _dict(m.get("lowest_stock")), _dict(m.get("highest_stock"))
+        rows.append((a, b, va, vb, lo, hi, _num(slo.get(a)), _num(slo.get(b)), _num(shi.get(a)), _num(shi.get(b))))
     return rows
+
+
+def _dict(v) -> dict:
+    return v if isinstance(v, dict) else {}
+
+
+def _num(v) -> float | None:
+    """Upstream number, or None if missing, non-numeric, negative or non-finite."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return v if math.isfinite(v) and v >= 0 else None
 
 
 def fetch_item_names() -> list[tuple]:

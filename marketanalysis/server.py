@@ -1,7 +1,9 @@
 """Local HTTP server: JSON API + static dashboard (stdlib only)."""
 
+import ipaddress
 import json
 import logging
+import math
 import re
 import time
 from functools import lru_cache
@@ -18,6 +20,9 @@ log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css"}
 HOUR = 3600
+MAX_AMOUNT = 1e9  # far beyond any real trade; rejects inf/typos
+MAX_BODY = 64 * 1024
+REFRESH_MIN_GAP = 60  # seconds between dashboard-triggered refreshes
 
 
 class App:
@@ -147,22 +152,20 @@ class App:
         for k in ("base", "target", "spent", "qty"):
             if k not in body or body[k] in ("", None):
                 raise ValueError(f"missing {k}")
-        spent, qty = float(body["spent"]), float(body["qty"])
+        spent, qty = _amount(body["spent"], "spent"), _amount(body["qty"], "qty")
         received = body.get("received")
-        received = float(received) if received not in (None, "") else None
-        if spent <= 0 or qty <= 0:
-            raise ValueError("amounts must be positive")
+        received = _amount(received, "received", allow_zero=True) if received not in (None, "") else None
         now = int(time.time())
         fid = self.store.execute(
             "INSERT INTO flips (created_at, league, base, target, spent, qty, received, closed_at, note) "
             "VALUES (?,?,?,?,?,?,?,?,?)",
-            (now, self.collector.league, body["base"], body["target"], spent, qty, received,
+            (now, self.collector.league, str(body["base"])[:200], str(body["target"])[:200], spent, qty, received,
              now if received is not None else None, str(body.get("note", ""))[:500]),
         )
         return {"id": fid}
 
     def close_flip(self, fid, body):
-        received = float(body["received"])
+        received = _amount(body["received"], "received", allow_zero=True)
         self.store.execute(
             "UPDATE flips SET received=?, closed_at=? WHERE id=?", (received, int(time.time()), fid)
         )
@@ -186,6 +189,28 @@ def _items(names, ids, val):
     return out
 
 
+def _amount(v, name, allow_zero=False):
+    """Parse a user-entered amount: finite, non-negative (positive unless allow_zero), bounded."""
+    if isinstance(v, bool):
+        raise ValueError(f"{name} must be a number")
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number") from None
+    if not math.isfinite(x) or x > MAX_AMOUNT or x < 0 or (x == 0 and not allow_zero):
+        raise ValueError(f"{name} must be a {'non-negative' if allow_zero else 'positive'} number up to {MAX_AMOUNT:g}")
+    return x
+
+
+def _is_loopback(host):
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
 def _int(q, k, default, lo, hi):
     try:
         return max(lo, min(hi, int(q.get(k, [default])[0])))
@@ -195,12 +220,16 @@ def _int(q, k, default, lo, hi):
 
 def _float(q, k, default):
     try:
-        return max(0.0, float(q.get(k, [default])[0]))
+        x = float(q.get(k, [default])[0])
+        return max(0.0, x) if math.isfinite(x) else default
     except ValueError:
         return default
 
 
-def make_handler(app: App):
+def make_handler(app: App, port: int, local_only: bool):
+    # Host names the dashboard answers to on loopback; anything else is DNS rebinding.
+    local_hosts = {f"{h}:{port}" for h in ("127.0.0.1", "localhost", "[::1]")}
+    last_refresh = [0.0]
     get_routes = {
         "/api/status": app.status,
         "/api/pairs": app.pairs,
@@ -225,22 +254,50 @@ def make_handler(app: App):
             self.wfile.write(body)
 
         def _json(self, obj, status=HTTPStatus.OK):
-            self._send(status, json.dumps(obj).encode())
+            self._send(status, json.dumps(obj, allow_nan=False).encode())
 
         def _body(self):
-            n = int(self.headers.get("Content-Length") or 0)
-            return json.loads(self.rfile.read(n) or b"{}") if n else {}
+            # Requiring application/json forces a CORS preflight for cross-site requests.
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                raise ValueError("Content-Type must be application/json")
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise ValueError("bad Content-Length") from None
+            if n < 0 or n > MAX_BODY:
+                raise ValueError("request body too large")
+            body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            if not isinstance(body, dict):
+                raise ValueError("body must be a JSON object")
+            return body
+
+        def _allowed(self):
+            """Block DNS rebinding (Host) and cross-site requests (Origin)."""
+            host = (self.headers.get("Host") or "").lower()
+            if local_only and host not in local_hosts:
+                self._json({"error": "forbidden host"}, HTTPStatus.FORBIDDEN)
+                return False
+            # Browsers send Origin on every cross-site request (and on same-site POST/DELETE);
+            # a missing Origin means a non-browser client such as curl, which is fine.
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.lower() != f"http://{host}":
+                self._json({"error": "forbidden origin"}, HTTPStatus.FORBIDDEN)
+                return False
+            return True
 
         def _guard(self, fn, *a):
             try:
                 self._json(fn(*a))
             except (ValueError, KeyError, TypeError) as e:
                 self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
-            except Exception as e:
+            except Exception:
                 log.exception("request failed")
-                self._json({"error": str(e)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+                self._json({"error": "internal error (see server log)"}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
         def do_GET(self):
+            if not self._allowed():
+                return
             u = urlsplit(self.path)
             if u.path in get_routes:
                 return self._guard(get_routes[u.path], parse_qs(u.query))
@@ -251,9 +308,14 @@ def make_handler(app: App):
             self._send(HTTPStatus.OK, f.read_bytes(), CONTENT_TYPES.get(f.suffix, "application/octet-stream"))
 
         def do_POST(self):
+            if not self._allowed():
+                return
             path = urlsplit(self.path).path
             if path == "/api/refresh":
-                app.collector.refresh_now()
+                now = time.monotonic()
+                if now - last_refresh[0] >= REFRESH_MIN_GAP:
+                    last_refresh[0] = now
+                    app.collector.refresh_now()
                 return self._json({"ok": True})
             if path == "/api/flips":
                 return self._guard(lambda: app.add_flip(self._body()))
@@ -263,6 +325,8 @@ def make_handler(app: App):
             self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
 
         def do_DELETE(self):
+            if not self._allowed():
+                return
             m = re.fullmatch(r"/api/flips/(\d+)", urlsplit(self.path).path)
             if m:
                 return self._guard(app.delete_flip, int(m.group(1)))
@@ -273,7 +337,12 @@ def make_handler(app: App):
 
 def serve(store: Store, collector: Collector, host: str, port: int) -> None:
     app = App(store, collector)
-    httpd = ThreadingHTTPServer((host, port), make_handler(app))
+    local_only = _is_loopback(host)
+    if not local_only:
+        log.warning(
+            "binding to %s: the dashboard has no login, so anyone who can reach this address "
+            "can read, add and delete your flips", host)
+    httpd = ThreadingHTTPServer((host, port), make_handler(app, port, local_only))
     log.info("dashboard on http://%s:%d", host, port)
     try:
         httpd.serve_forever()
