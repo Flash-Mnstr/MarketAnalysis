@@ -3,7 +3,7 @@
 A local browser dashboard for flipping on the Path of Exile 2 currency exchange.
 Pure Python standard library, so there's nothing to install beyond Python 3.10+.
 
-![The Opportunities tab: a list of currency pairs on the left, and the chosen pair's price chart, key numbers, trade loops and a quick flip form on the right](docs/screenshot.png)
+![The Opportunities tab: currency pairs and filters on the left; on the right Divine Orb ↔ Chaos Orb with its price chart, key numbers, trade loops, the ratio calculator and the quick flip form](docs/opportunities.png)
 
 ```
 python3 -m marketanalysis
@@ -16,7 +16,18 @@ Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of his
 |---|---|
 | **Opportunities** | On the left, currency pairs where prices move enough to buy low and sell high, best first, filterable by the in-game exchange categories (Currency, Essences, Runes, …). A **Pay with** filter keeps only pairs traded against Divine, Chaos or Exalted, and two **Recommended** buttons set up flipping with Divine or with Chaos (busy pairs whose margin is worth the gold). Pick one to see on the right its hourly price chart (average price, cheapest to most expensive trade, amount traded), its key numbers, the trade loops it is part of, a ratio calculator (the I want / I have numbers to type into the exchange for an amount and ratio), and a quick form to write down a flip. |
 | **Trade loops** | Chains of three trades (e.g. c → ex → div → c) that end with more than you started with, written out as steps. |
-| **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. Sell all or part of a flip, in as many sales as you like: what you sold counts as profit made, and what you still hold is estimated at today's prices. |
+| **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. Sell all or part of a flip, in as many sales as you like: what you sold counts as profit made, and what you still hold is estimated at today's prices. Each flip shows the ratio it was bought at, and the Sell form has a sell ratio calculator. |
+
+<table>
+  <tr>
+    <td><img src="docs/loops.png" alt="The Trade loops tab: loops of three trades with their gain per loop, how often they held, the gold they cost and the trades written out as steps"></td>
+    <td><img src="docs/flips.png" alt="The My flips tab: profit, open flips and gold tiles above a table of flips with their buy ratio, sales, profit and gold"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Trade loops</b></td>
+    <td align="center"><b>My flips</b></td>
+  </tr>
+</table>
 
 **Gold fees.** Every exchange order costs gold per unit of the item you want, so a flip pays twice (buying the
 item, then buying your currency back). Opportunities and Trade loops show the gold per Divine Orb of profit,
