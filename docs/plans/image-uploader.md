@@ -9,6 +9,19 @@ existing form (`spent`, `base`, `qty`, `target`, optionally `received`). The use
 and presses **Add** themselves. Nothing is saved automatically: a misread "1,500" stored as "150" would quietly
 corrupt profit numbers.
 
+## Do this first: the dashboard redesign
+Branch `feature/redesign` (commit `155aac9`) replaces the dashboard layout with design D from the design canvas:
+a pair list on the left and a detail panel on the right, in a dark palette. It touches only
+`marketanalysis/static/*` and `README.md`, and leaves the server alone.
+- Merge `feature/redesign` into `main` first, then bring this branch up to date: `git merge main` or
+  `git rebase main`. This branch only holds this plan file, so that can't conflict.
+- Build the uploader's front end into the **new** layout, not the old one described in "Implementation sketch".
+  Put a drop zone and upload button in the "Log a flip for this pair" card (`#pd-form` in `index.html`) and on
+  the My flips tab (`#fl-form`). The design canvas already shows a dashed "drop a trade screenshot here" zone
+  under the quick form.
+- The server side (`server.py` endpoint and the new `vision.py`) doesn't overlap with the redesign, so it can be
+  built at any time.
+
 ## Where things stand
 - `feature/friendly-wording` holds the player-friendly wording and two security commits:
   - `6cb1108` hardens the server: Host/Origin checks, JSON-only bodies, amount validation, 64 KB body cap,
