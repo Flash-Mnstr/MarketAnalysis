@@ -3,6 +3,8 @@
 A local browser dashboard for flipping on the Path of Exile 2 currency exchange.
 Pure Python standard library, so there's nothing to install beyond Python 3.10+.
 
+![The Opportunities tab: a list of currency pairs on the left, and the chosen pair's price chart, key numbers, trade loops and a quick flip form on the right](docs/screenshot.png)
+
 ```
 python3 -m marketanalysis
 ```
