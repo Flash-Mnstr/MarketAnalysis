@@ -128,6 +128,8 @@ const TEXT = {
     noLoops: "No paying loops go through this pair right now.",
     allLoops: "See all trade loops →",
     saved: "Saved. You'll find it under My flips.",
+    swap: "⇄",
+    swapTip: (paid, bought) => `Swap: I paid ${paid} for ${bought}`,
   },
   pairCols: [{ label: "Hour", cls: "l" }, "Average price", "Cheapest trade", "Most expensive trade", "Traded (div)"],
 
@@ -482,7 +484,26 @@ document.querySelectorAll("#pd-hours-group button").forEach((b) =>
   })
 );
 
-let pairInfo = null; // {hi, lo} of the pair on screen, for the quick form
+let pairInfo = null; // {key, paid, bought} of the pair on screen, for the quick form
+
+// Which side of a pair you pay with by default: currency for anything else (Chaos for Essences), else
+// the more valuable item for the cheaper one (Chaos for Blacksmith's Whetstones). ⇄ swaps it.
+function defaultPaid(hi, lo) {
+  const isCur = (id) => ITEMS[id]?.cat === "currency";
+  if (isCur(lo) && !isCur(hi)) return { paid: lo, bought: hi };
+  return { paid: hi, bought: lo };
+}
+
+function showQuickDirection() {
+  const f = $("#pd-form");
+  $("#pd-form-base").textContent = short(pairInfo.paid);
+  $("#pd-form-target").textContent = short(pairInfo.bought);
+  f.spent.setAttribute("aria-label", `${itemName(pairInfo.paid)} paid`);
+  f.qty.setAttribute("aria-label", `${itemName(pairInfo.bought)} bought`);
+  const tip = TEXT.pair.swapTip(short(pairInfo.bought), short(pairInfo.paid));
+  $("#pd-swap").title = tip;
+  $("#pd-swap").setAttribute("aria-label", tip);
+}
 loaders.pair = async () => {
   const has = !!currentPair;
   $("#pd-empty").hidden = has;
@@ -492,16 +513,14 @@ loaders.pair = async () => {
   const q = new URLSearchParams({ a: currentPair.a, b: currentPair.b, hours: pairHours });
   const j = await api(`/api/pair?${q}`);
   Object.assign(ITEMS, j.items);
-  pairInfo = { hi: j.hi, lo: j.lo };
+  // Keep a swapped direction while the same pair is on screen (e.g. when the chart window changes).
+  if (pairInfo?.key !== currentPair.key) pairInfo = { key: currentPair.key, ...defaultPaid(j.hi, j.lo) };
   $("#pd-title").innerHTML = `${itemHtml(j.hi)}<span class="sep">↔</span>${itemHtml(j.lo)}`;
   $("#pd-cap-price").textContent = P.priceCaption(short(j.hi), short(j.lo));
   $("#pd-legend").innerHTML =
     `<span><span class="sw" style="background:var(--series-1)"></span>${esc(P.legendAvg)}</span>` +
     `<span><span class="sw" style="background:var(--series-1-band)"></span>${esc(P.legendBand)}</span>`;
-  $("#pd-form-base").textContent = short(j.lo);
-  $("#pd-form-target").textContent = short(j.hi);
-  $("#pd-form").spent.setAttribute("aria-label", `${itemName(j.lo)} paid`);
-  $("#pd-form").qty.setAttribute("aria-label", `${itemName(j.hi)} bought`);
+  showQuickDirection();
   $("#pd-form-msg").textContent = "";
   drawPair(j.history, short(j.lo));
   $("#pd-table tbody").innerHTML = [...j.history]
@@ -542,6 +561,12 @@ async function showPairLoops(a, b) {
   }
 }
 
+$("#pd-swap").addEventListener("click", () => {
+  if (!pairInfo) return;
+  [pairInfo.paid, pairInfo.bought] = [pairInfo.bought, pairInfo.paid];
+  showQuickDirection();
+});
+
 $("#pd-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const f = ev.target;
@@ -550,7 +575,7 @@ $("#pd-form").addEventListener("submit", async (ev) => {
   try {
     await api("/api/flips", {
       method: "POST",
-      body: JSON.stringify({ base: pairInfo.lo, target: pairInfo.hi, spent: f.spent.value, qty: f.qty.value }),
+      body: JSON.stringify({ base: pairInfo.paid, target: pairInfo.bought, spent: f.spent.value, qty: f.qty.value }),
     });
     f.reset();
     msg.textContent = TEXT.pair.saved;
