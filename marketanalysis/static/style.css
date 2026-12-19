@@ -238,3 +238,5 @@ input.from-shot { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accen
 .calc-box { display: flex; align-items: baseline; gap: 8px; }
 .calc-box span { width: 52px; color: var(--text-2); }
 .calc-box b { font: 600 18px var(--mono); }
+.calc-box .copy { padding: 1px 8px; font-size: 11px; }
+.calc-box .copy.done { color: var(--good); border-color: currentColor; }

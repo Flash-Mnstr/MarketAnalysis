@@ -148,6 +148,9 @@ const TEXT = {
     ratioTip: "As the exchange shows it: items you buy : currency you pay (\"1 : 3.50\" = 3.5 paid for each one bought).",
     want: "I want",
     have: "I have",
+    copy: "Copy",
+    copied: "Copied",
+    copyTip: (n) => `Copy ${n} to paste into the exchange`,
     // Both boxes take whole numbers, so the item count is rounded down.
     rounded: (b, p) => `Rounded to whole items: ratio ${b} : ${p}`,
     zero: (item) => `Not enough for 1 ${item} at this ratio.`,
@@ -651,10 +654,39 @@ function calcRatio() {
   const exact = Math.abs((qty * rp) / rb - pay) < pay * 1e-9;
   const each = pay / qty;
   const ratio = each >= 1 ? [1, num(each)] : [num(1 / each), 1];
+  const box = (label, n, id) =>
+    `<div class="calc-box"><span>${esc(label)}</span><b>${n}</b> ${esc(itemName(id))}` +
+    ` <button type="button" class="copy" data-copy="${n}" title="${esc(C.copyTip(n))}">${esc(C.copy)}</button></div>`;
   out.innerHTML =
-    `<div class="calc-box"><span>${esc(C.want)}</span><b>${qty}</b> ${esc(itemName(pairInfo.bought))}</div>` +
-    `<div class="calc-box"><span>${esc(C.have)}</span><b>${pay}</b> ${esc(itemName(pairInfo.paid))}</div>` +
+    box(C.want, qty, pairInfo.bought) +
+    box(C.have, pay, pairInfo.paid) +
     (exact ? "" : `<div class="muted">${esc(C.rounded(ratio[0], ratio[1]))}</div>`);
+  out.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => copyText(b)));
+}
+
+// Copy a button's number, then show "Copied" on it for a moment.
+async function copyText(button) {
+  const text = button.dataset.copy;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // The clipboard API needs a secure page; opened by LAN address (e.g. from a Steam Deck) it is not.
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.style.position = "fixed";
+    t.style.opacity = "0";
+    document.body.append(t);
+    t.select();
+    document.execCommand("copy");
+    t.remove();
+  }
+  button.textContent = TEXT.calc.copied;
+  button.classList.add("done");
+  clearTimeout(button._t);
+  button._t = setTimeout(() => {
+    button.textContent = TEXT.calc.copy;
+    button.classList.remove("done");
+  }, 1200);
 }
 $("#pd-calc").addEventListener("input", calcRatio);
 $("#pd-calc").addEventListener("submit", (ev) => ev.preventDefault());
