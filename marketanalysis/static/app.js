@@ -145,22 +145,12 @@ const TEXT = {
     title: "Ratio calculator",
     pay: "I pay",
     ratio: "at a ratio of",
-    market: "Use market ratio",
-    marketTip: "Set the ratio to the latest hour's average price.",
     ratioTip: "As the exchange shows it: items you buy : currency you pay (\"1 : 3.50\" = 3.5 paid for each one bought).",
-    get: (n, item) => `You get ${n} ${item}`,
-    // Orders trade whole items on both sides, so the amount bought is rounded down.
-    order: (pay, cur, qty, item) => `Order: give ${pay} ${cur}, want ${qty} ${item}`,
-    actual: (b, p) => `actual ratio ${b} : ${p} (rounded to whole items)`,
-    wholePay: (pay, cur) => `Only whole items trade: paying ${pay} ${cur}.`,
-    vsMarket: (p, cheaper) => `${p} ${cheaper ? "cheaper" : "more expensive"} than the latest average`,
-    atMarket: "the same as the latest average",
-    each: (amt, cur, item) => `${amt} ${cur} per ${item}`,
-    gold: (g) => `Gold fee: ${g}`,
-    none: "Enter what you pay and both sides of the ratio.",
+    want: "I want",
+    have: "I have",
+    // Both boxes take whole numbers, so the item count is rounded down.
+    rounded: (b, p) => `Rounded to whole items: ratio ${b} : ${p}`,
     zero: (item) => `Not enough for 1 ${item} at this ratio.`,
-    use: "Fill the flip form",
-    useTip: "Put these amounts in “Log a flip for this pair” below.",
   },
 
   pair: {
@@ -338,7 +328,6 @@ function applyText() {
     .map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
   $("#sp-cat").title = TEXT.spreads.categoryTip;
   $("#sp-pay").title = TEXT.spreads.payTip;
-  $("#pd-calc-market").title = TEXT.calc.marketTip;
   $("#pd-calc").bought.title = $("#pd-calc").paid.title = TEXT.calc.ratioTip;
   $("#sp-pay").innerHTML = `<option value="">${esc(TEXT.spreads.payAny)}</option>` +
     TEXT.spreads.hubs.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join("");
@@ -651,48 +640,24 @@ function paidPerBought() {
   return pairInfo.paid === pairInfo.hi ? 1 / a : a; // avg is lo per hi
 }
 
-let calcResult = null; // {qty, spend} for "Fill the flip form"
+// The two numbers for the exchange's order boxes: I want (items) and I have (currency), both whole.
 function calcRatio() {
   const C = TEXT.calc, c = $("#pd-calc"), out = $("#pd-calc-out");
-  calcResult = null;
   if (!pairInfo) return (out.innerHTML = "");
-  const pay = +c.pay.value, rb = +c.bought.value, rp = +c.paid.value;
-  if (!(pay > 0 && rb > 0 && rp > 0)) return (out.innerHTML = `<span class="muted">${esc(C.none)}</span>`);
-  const paidU = short(pairInfo.paid), boughtU = short(pairInfo.bought);
-  const spend = Math.floor(pay + 1e-9); // whole currency only
-  const qty = Math.floor((spend * rb) / rp + 1e-9);
-  if (qty < 1) return (out.innerHTML = `<span class="muted">${esc(C.zero(boughtU))}</span>`);
-  const each = spend / qty; // what you really pay per item after rounding
-  const exact = Math.abs((qty * rp) / rb - spend) < spend * 1e-9;
+  const pay = Math.floor(+c.pay.value + 1e-9), rb = +c.bought.value, rp = +c.paid.value;
+  if (!(pay > 0 && rb > 0 && rp > 0)) return (out.innerHTML = "");
+  const qty = Math.floor((pay * rb) / rp + 1e-9);
+  if (qty < 1) return (out.innerHTML = `<span class="muted">${esc(C.zero(short(pairInfo.bought)))}</span>`);
+  const exact = Math.abs((qty * rp) / rb - pay) < pay * 1e-9;
+  const each = pay / qty;
   const ratio = each >= 1 ? [1, num(each)] : [num(1 / each), 1];
-  const market = paidPerBought();
-  let vs = "";
-  if (market) {
-    const d = each / market - 1;
-    vs = Math.abs(d) < 0.0005
-      ? esc(C.atMarket)
-      : `<span class="${d < 0 ? "pos" : "neg"}">${esc(C.vsMarket(pct(Math.abs(d)), d < 0))}</span>`;
-  }
-  const g = ITEMS[pairInfo.bought]?.gold;
-  calcResult = { qty, spend };
   out.innerHTML =
-    `<div class="calc-main">${esc(C.get(num(qty), boughtU))}</div>` +
-    (spend !== pay ? `<div class="muted">${esc(C.wholePay(num(spend), paidU))}</div>` : "") +
-    `<div>${esc(C.order(num(spend), paidU, num(qty), boughtU))}` +
-    (exact ? "" : ` <span class="muted">· ${esc(C.actual(ratio[0], ratio[1]))}</span>`) + `</div>` +
-    `<div class="muted">${esc(C.each(num(each), paidU, boughtU))}${vs ? ` · ${vs}` : ""}</div>` +
-    (g != null ? `<div class="muted">${esc(C.gold(goldText(g * qty)))}</div>` : "") +
-    `<button type="button" id="pd-calc-use" title="${esc(C.useTip)}">${esc(C.use)}</button>`;
-  $("#pd-calc-use").onclick = () => {
-    const f = $("#pd-form");
-    f.spent.value = calcResult.spend;
-    f.qty.value = calcResult.qty;
-    f.spent.focus();
-  };
+    `<div class="calc-box"><span>${esc(C.want)}</span><b>${qty}</b> ${esc(itemName(pairInfo.bought))}</div>` +
+    `<div class="calc-box"><span>${esc(C.have)}</span><b>${pay}</b> ${esc(itemName(pairInfo.paid))}</div>` +
+    (exact ? "" : `<div class="muted">${esc(C.rounded(ratio[0], ratio[1]))}</div>`);
 }
 $("#pd-calc").addEventListener("input", calcRatio);
 $("#pd-calc").addEventListener("submit", (ev) => ev.preventDefault());
-$("#pd-calc-market").addEventListener("click", setMarketRatio);
 $("#pd-calc-swap").addEventListener("click", () => $("#pd-swap").click());
 loaders.pair = async () => {
   const has = !!currentPair;

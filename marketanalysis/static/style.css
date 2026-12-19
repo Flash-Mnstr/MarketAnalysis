@@ -234,6 +234,7 @@ input.from-shot { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accen
 .calc-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .calc-form .amt { width: 90px; font-family: var(--mono); }
 .calc-form .swap { padding: 3px 9px; font-size: 15px; line-height: 1; color: var(--accent); background: none; }
-.calc-out { margin-top: 10px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
-.calc-out .calc-main { font: 600 16px var(--mono); }
-.calc-out button { align-self: flex-start; margin-top: 6px; }
+.calc-out { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.calc-box { display: flex; align-items: baseline; gap: 8px; }
+.calc-box span { width: 52px; color: var(--text-2); }
+.calc-box b { font: 600 18px var(--mono); }
