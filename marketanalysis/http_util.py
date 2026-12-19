@@ -49,11 +49,19 @@ def _gunzip(raw: bytes, url: str) -> bytes:
 
 
 def get_json(url: str, timeout: float = 30):
+    return json.loads(_get(url, timeout, "application/json"))
+
+
+def get_text(url: str, timeout: float = 30) -> str:
+    return _get(url, timeout, "text/html").decode("utf-8", errors="replace")
+
+
+def _get(url: str, timeout: float, accept: str) -> bytes:
     host = urllib.parse.urlsplit(url).hostname or ""
     _throttle(host)
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip", "Accept": "application/json"},
+        headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip", "Accept": accept},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -64,4 +72,4 @@ def get_json(url: str, timeout: float = 30):
                 raw = _gunzip(raw, url)
     except urllib.error.HTTPError as e:
         raise HttpError(e.code, url) from None
-    return json.loads(raw)
+    return raw

@@ -23,6 +23,7 @@ const TEXT = {
     firstLoad: (msg) => `Downloading price history (${msg})… The tables fill in as it arrives.`,
     names: "downloading item names…",
     icons: "downloading icons…",
+    gold: "downloading gold fees…",
     error: (msg) => `Problem fetching prices: ${msg}`,
     offline: (msg) => `Can't reach the dashboard server (${msg}). Is "python3 -m marketanalysis" still running?`,
     justNow: "just now",
@@ -56,8 +57,10 @@ const TEXT = {
     categoryCount: (label, n) => `${label} (${n})`,
     categoryTip: "Like the tabs of the in-game exchange. A pair belongs to the category of the item traded against Divine, Exalted or Chaos.",
     listPair: "Pair",
-    sorts: { score: "Opportunity", edge: "Room to flip", vol_h: "Traded per hour", trend: "Last hour change", name: "Name" },
-    metric: { score: "Room to flip", edge: "Room to flip", vol_h: "Traded/h", trend: "Last hour", name: "Room to flip" },
+    sorts: { score: "Opportunity", edge: "Room to flip", gold_per_div: "Least gold per profit", vol_h: "Traded per hour", trend: "Last hour change", name: "Name" },
+    metric: { score: "Room to flip", edge: "Room to flip", gold_per_div: "Gold per div profit", vol_h: "Traded/h", trend: "Last hour", name: "Room to flip" },
+    maxGold: "Max gold per div profit",
+    maxGoldTip: "Hide pairs where making 1 div of profit costs more gold than this (in exchange fees). Leave empty for no limit.",
     how: // (html)
       "<p>GGG publishes one summary per pair per hour: how much traded, and the cheapest and most expensive trade. " +
       "There is no live order book, so everything here is about the last completed hours.</p>" +
@@ -67,6 +70,9 @@ const TEXT = {
       "<li><b>Hourly move</b>: how much the average price typically changes from one hour to the next.</li>" +
       "<li><b>Opportunity</b>: room to flip × √(amount traded), shown as stars relative to the other pairs in this list.</li>" +
       "<li>Orders use whole-number ratios, so on cheap pairs (1:1 vs 2:1) the room to flip looks bigger than it really is.</li>" +
+      "<li><b>Gold</b>: every exchange order costs gold for each unit of the item you <i>want</i> (fees from poe2db). " +
+      "A flip pays twice: buying the item, then buying your currency back. <b>Gold per div profit</b> is that gold for " +
+      "a round trip, divided by the room to flip: cheap items with a small margin can cost far more gold than they earn.</li>" +
       "</ul>",
     empty: "Nothing to show yet. Either the price history is still downloading, or the filters are too strict. Try lowering the minimum per hour.",
     priceTip: (lo, hi) => `Average over the period you picked: how many ${lo} for 1 ${hi}. The last-hour column uses the same unit.`,
@@ -82,6 +88,8 @@ const TEXT = {
     { k: "vol_h", label: "Traded per hour", tip: "Average amount traded per hour, valued in Divine Orbs." },
     { k: "depth", label: "Orders waiting", tip: "Value of the orders listed on the thinner side of the book, in Divine Orbs. More = easier to fill big orders." },
     { k: "score", label: "Opportunity", tip: "Room to flip combined with how much trades. 5 stars = among the best in this list." },
+    { k: "gold_rt", label: "Gold per round trip", tip: "Gold fees to buy 1 div's worth of one side and sell it back for the other." },
+    { k: "gold_per_div", label: "Gold per div profit", tip: "Gold fees paid for each Divine Orb of profit, if a flip makes the room to flip. Lower is better." },
   ],
 
   loops: {
@@ -103,6 +111,8 @@ const TEXT = {
     gain: (g) => `+${g} per loop`,
     seen: (held, hours) => `seen in ${held} of ${hours} hour${hours === 1 ? "" : "s"}`,
     weakest: (v) => `weakest step trades ${v} div per hour`,
+    gold: (perDiv, perProfit) => `${perDiv} gold per div looped · ${perProfit} gold per div profit`,
+    goldTip: "Exchange fees: each step pays gold per unit of the item it buys. Per div looped, and per Divine Orb the loop gains.",
     step: (giveQty, give, getQty, get) => `Trade ${giveQty} ${give} for ${getQty} ${get}`,
     hourly: (list) => `Per hour: ${list}`,
   },
@@ -138,6 +148,8 @@ const TEXT = {
     real: "Profit from what you sold",
     unreal: "What you still hold, if sold at today's prices",
     open: "Open flips",
+    gold: "Gold paid in exchange fees",
+    goldPerProfit: (g) => `${g} gold per div profit`,
     f1: "I paid",
     f2: "for",
     f3: "and sold it back for (leave empty if not sold yet)",
@@ -181,6 +193,7 @@ const TEXT = {
   },
   flipCols: [
     { label: "Date", cls: "l" }, { label: "Trade", cls: "l" }, "Sold", "Profit", "Profit (div)",
+    { label: "Gold", tip: "Exchange fees paid: per unit of the item bought, then per unit of currency received when selling." },
     { label: "Note", cls: "l" }, "",
   ],
 };
@@ -214,6 +227,13 @@ function num(x, digits = 3) {
   if (a >= 100) return x.toLocaleString(undefined, { maximumFractionDigits: 1 });
   if (a >= 1) return x.toLocaleString(undefined, { maximumFractionDigits: 2 });
   return x.toLocaleString(undefined, { maximumSignificantDigits: digits });
+}
+// Gold amounts get large: 8,800 / 85k / 1.2M.
+function goldText(x) {
+  if (x == null || !isFinite(x)) return "–";
+  if (x >= 1e6) return `${(x / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })}M`;
+  if (x >= 1e4) return `${Math.round(x / 1e3).toLocaleString()}k`;
+  return Math.round(x).toLocaleString();
 }
 const pct = (x, d = 1) => (x == null || !isFinite(x) ? "–" : `${(x * 100).toFixed(d)}%`);
 const signed = (x, f = num) => (x == null ? "–" : `${x > 0 ? "+" : ""}${f(x)}`);
@@ -271,6 +291,7 @@ function applyText() {
   $("#sp-cat").innerHTML = [["", TEXT.spreads.allCategories], ...TEXT.spreads.categories]
     .map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
   $("#sp-cat").title = TEXT.spreads.categoryTip;
+  $("#sp-maxgold").title = TEXT.spreads.maxGoldTip;
   $("#sp-legend").innerHTML = ["strong", "check", "noise"]
     .map((l) => `<span title="${esc(TEXT.confidence[l].tip)}"><span class="dot-ind dot-${l}"></span>${esc(TEXT.confidence[l].label)}</span>`)
     .join("");
@@ -322,6 +343,7 @@ async function loadStatus() {
     }
     if (c.state === "items") parts.push(T.names);
     if (c.state === "icons") parts.push(T.icons);
+    if (c.state === "gold") parts.push(T.gold);
     if (c.state === "error") parts.push(T.error(c.message));
     $("#status").textContent = parts.join(" · ");
     if (s.last_hour !== lastHourSeen) {
@@ -355,7 +377,8 @@ function pairConfidence(p, windowHours) {
 
 loaders.spreads = async () => {
   const hours = +$("#sp-hours").value;
-  const q = new URLSearchParams({ hours, min_vol: $("#sp-minvol").value || 0, q: $("#sp-q").value, cat: $("#sp-cat").value });
+  const maxGold = +$("#sp-maxgold").value || 0;
+  const q = new URLSearchParams({ hours, min_vol: $("#sp-minvol").value || 0, max_gold: maxGold * 1000, q: $("#sp-q").value, cat: $("#sp-cat").value });
   try {
     const j = await api(`/api/pairs?${q}`);
     Object.assign(ITEMS, j.items);
@@ -397,17 +420,19 @@ function showCategoryCounts(counts) {
 
 function sortedRows() {
   const k = $("#sp-sort").value || "score";
-  const dir = k === "name" ? 1 : -1;
+  const dir = k === "name" || k === "gold_per_div" ? 1 : -1; // least gold first
   return [...spRows].sort((a, b) => {
     const x = a[k], y = b[k];
     if (typeof x === "string") return dir * x.localeCompare(y);
-    return dir * ((x ?? -Infinity) - (y ?? -Infinity));
+    if (x == null || y == null) return (x == null) - (y == null); // unknown last, either way
+    return dir * (x - y);
   });
 }
 
 function metricText(p, k) {
   if (k === "vol_h") return `${num(p.vol_h)}`;
   if (k === "trend") return p.trend == null ? "–" : signed(p.trend, (x) => pct(x));
+  if (k === "gold_per_div") return goldText(p.gold_per_div);
   return pct(p.edge);
 }
 
@@ -436,7 +461,7 @@ function renderSpreads() {
 }
 
 let spTimer;
-["#sp-hours", "#sp-minvol", "#sp-q"].forEach((s) =>
+["#sp-hours", "#sp-minvol", "#sp-maxgold", "#sp-q"].forEach((s) =>
   $(s).addEventListener("input", () => {
     clearTimeout(spTimer);
     spTimer = setTimeout(loaders.spreads, 300);
@@ -470,7 +495,9 @@ function showPairStats(p) {
     stat("swing", pct(p.swing)) +
     stat("vol_h", `${num(p.vol_h)} div`) +
     stat("depth", `${num(p.depth)} div`) +
-    stat("score", stars(p.stars));
+    stat("score", stars(p.stars)) +
+    stat("gold_rt", `${goldText(p.gold_rt)} gold`) +
+    stat("gold_per_div", `${goldText(p.gold_per_div)} gold`);
   $("#pd-now-label").textContent = TEXT.pair.nowLabel(itemName(p.hi));
   const trend = p.trend == null ? "" : ` <span class="trend ${cls(p.trend)}">${signed(p.trend, (x) => pct(x))}</span>`;
   $("#pd-now").innerHTML = `${num(p.last)}${unit(p.lo)}${trend}`;
@@ -625,6 +652,7 @@ loaders.triangles = async () => {
             ${badge(loopConfidence(t))}
             <span class="muted" title="${esc(L.hourly(perHour))}">${esc(L.seen(t.held, t.hours))} · ${esc(L.weakest(num(t.min_vol_h)))}</span>
           </div>
+          ${t.gold_rt == null ? "" : `<div class="loop-gold muted" title="${esc(L.goldTip)}">${esc(L.gold(goldText(t.gold_rt), goldText(t.gold_per_div)))}</div>`}
           <div class="loop-chain">${chain}</div>
           <ol class="loop-steps">${steps}</ol>
         </article>`;
@@ -784,18 +812,21 @@ loaders.flips = async () => {
     await loadItemList();
     const j = await api("/api/flips");
     Object.assign(ITEMS, j.items);
-    let real = 0, unreal = 0, open = 0;
+    let real = 0, unreal = 0, open = 0, gold = 0;
     for (const f of j.flips) {
       real += f.realised_div ?? 0;
       unreal += f.unrealised_div ?? 0;
+      gold += f.gold ?? 0;
       if (f.left > 0) open++;
     }
+    $("#fl-gold").innerHTML = `${goldText(gold)}` +
+      (real > 0 ? `<div class="tile-sub">${esc(F.goldPerProfit(goldText(gold / real)))}</div>` : "");
     $("#fl-real").innerHTML = `<span class="${cls(real)}">${signed(real)} div</span>`;
     $("#fl-unreal").innerHTML = `<span class="${cls(unreal)}">${signed(unreal)} div</span>`;
     $("#fl-open").textContent = open;
     const tbody = $("#fl-table tbody");
     if (!j.flips.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="l muted">${esc(F.empty)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="l muted">${esc(F.empty)}</td></tr>`;
       return;
     }
     // Sold: nothing yet, everything ("10 c"), or part of it ("70 of 90 for 10 c · 20 X left").
@@ -820,6 +851,7 @@ loaders.flips = async () => {
         <td>${soldCell(f)}</td>
         <td>${profitCell(f.realised, f.unrealised, ` ${esc(short(f.base))}`)}</td>
         <td>${profitCell(f.realised_div, f.unrealised_div, "")}</td>
+        <td>${goldText(f.gold)}</td>
         <td class="l muted">${esc(f.note)}</td>
         <td class="row-actions">${f.left > 0 ? `<button data-sell="${f.id}">${esc(F.sold)}</button> ` : ""}<button data-del="${f.id}">${esc(F.del)}</button></td>
       </tr>`
@@ -846,7 +878,7 @@ function openSellRow(button, f) {
   if (row.nextElementSibling?.classList.contains("sell-row")) return row.nextElementSibling.querySelector("input").focus();
   const tr = document.createElement("tr");
   tr.className = "sell-row";
-  tr.innerHTML = `<td colspan="7" class="l"><form class="sell-form" autocomplete="off">
+  tr.innerHTML = `<td colspan="8" class="l"><form class="sell-form" autocomplete="off">
       <span>${esc(F.sellLabel)}</span>
       <input name="qty" type="number" step="any" min="0" max="${f.left}" value="${f.left}" required class="amt" title="${esc(F.sellQtyTip)}">
       <span>${esc(F.sellOf(num(f.left), short(f.target)))}</span>

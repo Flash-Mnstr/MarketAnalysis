@@ -18,6 +18,11 @@ Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of his
 | **Trade loops** | Chains of three trades (e.g. c → ex → div → c) that end with more than you started with, written out as steps. |
 | **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. Sell all or part of a flip, in as many sales as you like: what you sold counts as profit made, and what you still hold is estimated at today's prices. |
 
+**Gold fees.** Every exchange order costs gold per unit of the item you want, so a flip pays twice (buying the
+item, then buying your currency back). Opportunities and Trade loops show the gold per Divine Orb of profit,
+and you can sort by it or hide pairs above a limit; My flips shows the gold each flip cost. Cheap items with a
+small margin often cost more gold than they are worth.
+
 **Screenshot reading.** Under the quick flip form and above the My flips form you can drop, paste or pick a
 screenshot of the exchange window, cropped to the order(s). The amounts are read from it and filled in;
 with several orders in one screenshot, click the one to use. You always check the values and save
@@ -55,6 +60,7 @@ All dashboard wording lives in the `TEXT` object at the top of `marketanalysis/s
 * **poe.ninja**: the current league name item icons and exchange categories.
 * **GGG trade site** (`pathofexile.com/api/trade2/data/static`): fills in categories poe.ninja lacks,
   and groups the Vaal temple currency as Atziri's Temple.
+* **poe2db** (`poe2db.tw/us/Currency_Exchange`): the gold fee of every exchange item, read once a day.
 
 All requests are throttled (at most 1 per second per host), use gzip, and send a descriptive User-Agent.
 

@@ -71,6 +71,7 @@ class App:
     def pairs(self, q):
         hours = _int(q, "hours", 24, 1, 168)
         min_vol = _float(q, "min_vol", 1.0)
+        max_gold = _float(q, "max_gold", 0.0)  # most gold per div of profit; 0 = no limit
         key = self._key()
         if not key[0] or not key[1]:
             return {"pairs": [], "items": {}}
@@ -85,6 +86,10 @@ class App:
         for p in stats:
             hn, ln = _name(names, p["hi"]), _name(names, p["lo"])
             if search and search not in hn.lower() and search not in ln.lower():
+                continue
+            rt = _round_trip_gold(names, val, [p["hi"], p["lo"]])
+            p = {**p, "gold_rt": rt, "gold_per_div": rt / p["edge"] if rt is not None and p["edge"] else None}
+            if max_gold and (p["gold_per_div"] is None or p["gold_per_div"] > max_gold):
                 continue
             cats = _pair_categories(names, p["hi"], p["lo"])
             for c in cats:
@@ -106,8 +111,13 @@ class App:
             return {"triangles": [], "items": {}}
         tri = self._tri(key, hours, min_vol, min_gap, max_gap)
         _p, val = self._pairs(key, 24, 0.0)
-        used = {i for t in tri for i in t["cycle"]}
-        return {"triangles": tri, "items": _items(self.names(), used, val)}
+        names = self.names()
+        out = []
+        for t in tri:
+            rt = _round_trip_gold(names, val, t["cycle"])
+            out.append({**t, "gold_rt": rt, "gold_per_div": rt / t["gap"] if rt is not None and t["gap"] else None})
+        used = {i for t in out for i in t["cycle"]}
+        return {"triangles": out, "items": _items(names, used, val)}
 
     def pair(self, q):
         a, b = sorted([q.get("a", [""])[0], q.get("b", [""])[0]])
@@ -139,6 +149,7 @@ class App:
         rows = self.store.query("SELECT * FROM flips WHERE league=? ORDER BY created_at DESC", (lg,))
         key = self._key()
         val = self._pairs(key, 24, 0.0)[1] if key[0] and key[1] else {}
+        names = self.names()
         out = []
         for r in rows:
             f = dict(r)
@@ -156,9 +167,12 @@ class App:
             f["unrealised"] = left * tv / bv - cost * left if left and bv and tv else None
             f["realised_div"] = f["realised"] * bv if f["realised"] is not None and bv else None
             f["unrealised_div"] = f["unrealised"] * bv if f["unrealised"] is not None and bv else None
+            # Gold: the buy order paid per unit of the item bought, each sale per unit of base received.
+            gt, gb = _gold(names, f["target"]), _gold(names, f["base"])
+            f["gold"] = gt * f["qty"] + gb * (f["received"] or 0.0) if gt is not None and gb is not None else None
             out.append(f)
         used = {i for f in out for i in (f["base"], f["target"])}
-        return {"flips": out, "items": _items(self.names(), used, val)}
+        return {"flips": out, "items": _items(names, used, val)}
 
     def add_flip(self, body):
         for k in ("base", "target", "spent", "qty"):
@@ -201,8 +215,26 @@ def _items(names, ids, val):
     out = {}
     for i in ids:
         n = names.get(i) or {}
-        out[i] = {"name": n.get("name") or i.rsplit("/", 1)[-1], "icon": n.get("icon"), "div": val.get(i), "cat": n.get("cat")}
+        out[i] = {"name": n.get("name") or i.rsplit("/", 1)[-1], "icon": n.get("icon"), "div": val.get(i),
+                  "cat": n.get("cat"), "gold": n.get("gold")}
     return out
+
+
+def _gold(names, i):
+    return (names.get(i) or {}).get("gold")
+
+
+def _round_trip_gold(names, val, cycle):
+    """Gold paid to trade 1 div's worth around a cycle of items and back to the first: a pair
+    (buy one side, sell it back) or a three-step loop. Each order pays the gold fee of the item it
+    wants, per unit, so a step into item X costs gold(X) / div value of X per div traded."""
+    total = 0.0
+    for i in cycle:
+        g, v = _gold(names, i), val.get(i)
+        if g is None or not v:
+            return None
+        total += g / v
+    return total
 
 
 def _pair_categories(names, a, b):

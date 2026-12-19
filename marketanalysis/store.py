@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS items (
     name TEXT NOT NULL,
     item_class TEXT,
     icon TEXT,
-    category TEXT                  -- exchange tab, a key of sources.CATEGORIES
+    category TEXT,                 -- exchange tab, a key of sources.CATEGORIES
+    gold INTEGER                   -- gold fee per unit when bought on the exchange
 );
 
 CREATE TABLE IF NOT EXISTS flips (
@@ -67,6 +68,8 @@ class Store:
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(items)")}
             if "category" not in cols:  # databases made before categories existed
                 self._conn.execute("ALTER TABLE items ADD COLUMN category TEXT")
+            if "gold" not in cols:  # databases made before gold fees were tracked
+                self._conn.execute("ALTER TABLE items ADD COLUMN gold INTEGER")
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(flips)")}
             if "sold_qty" not in cols:  # databases made before partial sales existed
                 self._conn.execute("ALTER TABLE flips ADD COLUMN sold_qty REAL")
@@ -172,9 +175,14 @@ class Store:
             )
             self._conn.commit()
 
+    def save_gold(self, fees: dict[str, int]) -> None:
+        with self._lock:
+            self._conn.executemany("UPDATE items SET gold=? WHERE name=?", [(g, n) for n, g in fees.items()])
+            self._conn.commit()
+
     def items(self) -> dict[str, dict]:
         return {
-            r["id"]: {"name": r["name"], "cls": r["item_class"], "icon": r["icon"], "cat": r["category"]}
+            r["id"]: {"name": r["name"], "cls": r["item_class"], "icon": r["icon"], "cat": r["category"], "gold": r["gold"]}
             for r in self.query("SELECT * FROM items")
         }
 
