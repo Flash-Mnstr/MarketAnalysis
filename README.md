@@ -18,6 +18,15 @@ Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of his
 | **Trade loops** | Chains of three trades (e.g. c → ex → div → c) that end with more than you started with, written out as steps. |
 | **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. |
 
+**Screenshot reading.** Under the quick flip form and above the My flips form you can drop, paste or pick a
+screenshot of the exchange window, cropped to the order(s). The amounts are read from it and filled in;
+with several orders in one screenshot, click the one to use. You always check the values and save
+yourself. Only the numbers are read: the game shows the currencies as icons, so pick those yourself.
+The reading happens entirely in your browser with a vendored copy of
+[Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0, `marketanalysis/static/vendor/tesseract/`):
+screenshots are not uploaded anywhere, and the reader is only loaded when you use it.
+So far it knows completed orders only.
+
 Each tab can be opened directly: `#opportunities`, `#loops`, `#flips` (old `#history` links open Opportunities).
 
 ## Glossary

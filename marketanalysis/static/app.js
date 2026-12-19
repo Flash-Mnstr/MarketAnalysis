@@ -130,7 +130,9 @@ const TEXT = {
     f3: "and sold it back for (leave empty if not sold yet)",
     notePlaceholder: "note (optional)",
     add: "Save flip",
-    pickItems: "Pick both currencies from the suggestions list.",
+    listMissing: "The currency list hasn't loaded yet; prices may still be downloading. Try again in a minute.",
+    notFound: (what) => `No currency called "${what}". Type its name, like Divine Orb, or a short name, like div.`,
+    ambiguous: (what, names) => `"${what}" fits several currencies (${names}). Type a bit more of the name.`,
     empty: "No flips yet. Add one with the form above.",
     sold: "Mark as sold",
     del: "Delete",
@@ -138,6 +140,23 @@ const TEXT = {
     estimate: "(estimate)",
     soldPrompt: (base) => `How many ${base} did you get back?`,
     delConfirm: "Delete this flip?",
+  },
+  shot: {
+    drop: "Drop a trade screenshot here, paste it, or",
+    choose: "choose a screenshot",
+    loading: "Getting the screenshot reader ready…",
+    reading: (pct) => `Reading the screenshot… ${pct}%`,
+    none: "No orders found. Crop the screenshot to the trade window and try again.",
+    foundOne: "Found 1 order. Its amounts are filled in: check them, then save.",
+    found: (n) => `Found ${n} orders. Click one to fill in the form.`,
+    order: (o) => `${o.bought} for ${o.spent}` + (o.ratio ? ` · 1 : ${o.ratio.toFixed(2)}` : ""),
+    completed: "completed",
+    unreadable: "couldn't read the amounts",
+    unchecked: "numbers don't match the ratio: check them",
+    checkPair: "Filled in from the screenshot. Check the currencies match this pair, then save.",
+    notImage: "That isn't a PNG, JPEG or WebP image.",
+    loadFailed: "The screenshot reader couldn't load.",
+    failed: "Couldn't read that screenshot.",
   },
   flipCols: [
     { label: "Date", cls: "l" }, { label: "Trade", cls: "l" }, "Sold back for", "Profit", "Profit (div)",
@@ -680,6 +699,25 @@ async function loadItemList() {
   $("#item-list").innerHTML = names.map((n) => `<option value="${esc(n)}">`).join("");
 }
 
+// Typed currency → item id. The suggestion list doesn't show on every device (touch screens, the Steam
+// on-screen keyboard), so also accept short names ("div"), any capitalisation, and a part of the name
+// that fits only one currency ("divine"). Returns { id, name } or { error }.
+function findItem(text) {
+  const F = TEXT.flips;
+  const t = text.trim().toLowerCase();
+  const names = Object.keys(NAME_TO_ID);
+  if (!names.length) return { error: F.listMissing };
+  if (NAME_TO_ID[t]) return { id: NAME_TO_ID[t] };
+  const byShort = Object.keys(SHORT).find((n) => SHORT[n].toLowerCase() === t && NAME_TO_ID[n.toLowerCase()]);
+  if (byShort) return { id: NAME_TO_ID[byShort.toLowerCase()], name: byShort };
+  const starts = names.filter((n) => n.startsWith(t));
+  const hits = starts.length ? starts : names.filter((n) => n.includes(t));
+  const label = (n) => ITEMS[NAME_TO_ID[n]]?.name ?? n;
+  if (hits.length === 1) return { id: NAME_TO_ID[hits[0]], name: label(hits[0]) };
+  if (!hits.length) return { error: F.notFound(text.trim()) };
+  return { error: F.ambiguous(text.trim(), hits.slice(0, 4).map(label).join(", ") + (hits.length > 4 ? ", …" : "")) };
+}
+
 loaders.flips = async () => {
   const F = TEXT.flips;
   try {
@@ -740,12 +778,20 @@ $("#fl-form").addEventListener("submit", async (ev) => {
   const f = ev.target;
   const err = $("#fl-error");
   err.textContent = "";
-  const base = NAME_TO_ID[f.base.value.trim().toLowerCase()];
-  const target = NAME_TO_ID[f.target.value.trim().toLowerCase()];
-  if (!base || !target) {
-    err.textContent = TEXT.flips.pickItems;
-    return;
+  // The list may have failed to load earlier (no price data yet); try once more before giving up.
+  if (!Object.keys(NAME_TO_ID).length) await loadItemList().catch(() => {});
+  const picked = {};
+  for (const field of ["base", "target"]) {
+    const r = findItem(f[field].value);
+    if (r.error) {
+      err.textContent = r.error;
+      f[field].focus();
+      return;
+    }
+    if (r.name) f[field].value = r.name;
+    picked[field] = r.id;
   }
+  const { base, target } = picked;
   try {
     await api("/api/flips", {
       method: "POST",

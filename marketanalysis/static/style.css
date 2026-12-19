@@ -188,3 +188,21 @@ footer { padding: 16px 20px; color: var(--text-2); font-size: 12px; border-top: 
   .pair-list { max-height: 320px; }
   .status { text-align: left; }
 }
+
+/* Screenshot reader (screenshot.js): drop zone under the quick form and above the My flips form. */
+.shot { margin-top: 12px; }
+.shot.card { margin-top: 0; }
+.shot-drop {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px;
+  padding: 14px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--text-2); font-size: 13px;
+}
+.shot-drop.over, .shot-drop:focus-visible { border-color: var(--accent); color: var(--text); outline: none; }
+.shot-drop button { padding: 3px 10px; font-size: 13px; }
+.shot-msg { margin-top: 6px; color: var(--text-2); }
+.shot-msg.error { color: var(--bad); }
+.shot-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.shot-list button { width: 100%; display: flex; justify-content: space-between; gap: 12px; text-align: left; background: var(--raised); border-color: var(--border); }
+.shot-list button.picked { border-color: var(--accent); }
+.shot-list .mono { font-family: var(--mono); }
+.shot-list .warn, .small.warn { color: var(--warn); }
+input.from-shot { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
