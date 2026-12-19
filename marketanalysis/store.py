@@ -48,8 +48,9 @@ CREATE TABLE IF NOT EXISTS flips (
     target TEXT NOT NULL,          -- item id you bought
     spent REAL NOT NULL,           -- base spent
     qty REAL NOT NULL,             -- target received
-    received REAL,                 -- base received when sold (NULL = open)
-    closed_at INTEGER,
+    received REAL,                 -- base received from sales so far (NULL = nothing sold)
+    sold_qty REAL,                 -- target sold so far (NULL with received set = all of it)
+    closed_at INTEGER,             -- set once everything is sold
     note TEXT
 );
 """
@@ -66,6 +67,9 @@ class Store:
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(items)")}
             if "category" not in cols:  # databases made before categories existed
                 self._conn.execute("ALTER TABLE items ADD COLUMN category TEXT")
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(flips)")}
+            if "sold_qty" not in cols:  # databases made before partial sales existed
+                self._conn.execute("ALTER TABLE flips ADD COLUMN sold_qty REAL")
             self._conn.commit()
 
     # ---- generic -------------------------------------------------------
@@ -78,6 +82,29 @@ class Store:
             cur = self._conn.execute(sql, params)
             self._conn.commit()
             return cur.lastrowid
+
+    def sell_flip(self, fid: int, qty, received: float) -> None:
+        """Record a sale of `qty` of a flip's item (None = all that is left) for `received` base.
+        Several sales add up; the flip closes once everything is sold."""
+        with self._lock:
+            row = self._conn.execute("SELECT qty, sold_qty, received FROM flips WHERE id=?", (fid,)).fetchone()
+            if row is None:
+                raise ValueError("this flip no longer exists")
+            total = row["qty"]
+            left = total - flip_sold(row)
+            if left <= total * 1e-9:
+                raise ValueError("this flip is already fully sold")
+            if qty is None:
+                qty = left
+            if qty > left * (1 + 1e-9):
+                raise ValueError(f"only {left:g} left to sell")
+            sold = flip_sold(row) + qty
+            done = total - sold <= total * 1e-9
+            self._conn.execute(
+                "UPDATE flips SET sold_qty=?, received=?, closed_at=? WHERE id=?",
+                (total if done else sold, (row["received"] or 0.0) + received, int(time.time()) if done else None, fid),
+            )
+            self._conn.commit()
 
     def get_meta(self, key: str, default=None):
         rows = self.query("SELECT value FROM meta WHERE key=?", (key,))
@@ -150,3 +177,11 @@ class Store:
             r["id"]: {"name": r["name"], "cls": r["item_class"], "icon": r["icon"], "cat": r["category"]}
             for r in self.query("SELECT * FROM items")
         }
+
+
+def flip_sold(row) -> float:
+    """How much of a flip's item has been sold. Flips saved before partial sales existed have no
+    sold_qty: a received amount there means everything was sold."""
+    if row["sold_qty"] is not None:
+        return min(row["sold_qty"], row["qty"])
+    return row["qty"] if row["received"] is not None else 0.0

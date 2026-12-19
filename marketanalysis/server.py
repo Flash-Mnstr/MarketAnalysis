@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import analysis, sources
 from .collector import Collector
-from .store import Store
+from .store import Store, flip_sold
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -142,16 +142,20 @@ class App:
         out = []
         for r in rows:
             f = dict(r)
-            bv = val.get(f["base"])
-            if f["received"] is not None:
-                f["profit"] = f["received"] - f["spent"]
-            elif bv and val.get(f["target"]):
-                # Unrealised: what the target is worth now, in base.
-                f["profit"] = f["qty"] * val[f["target"]] / bv - f["spent"]
-                f["unrealised"] = True
-            else:
-                f["profit"] = None
-            f["profit_div"] = f["profit"] * bv if f["profit"] is not None and bv else None
+            bv, tv = val.get(f["base"]), val.get(f["target"])
+            # Each part of the item costs its share of what was paid: buying 90 for 10c and selling
+            # 70 of them for 10c makes 10 - 10 * 70/90 = +2.22c, with 20 still held.
+            sold = flip_sold(r)
+            left = f["qty"] - sold
+            if left <= f["qty"] * 1e-9:
+                left = 0.0
+            cost = f["spent"] / f["qty"]
+            f["sold_qty"], f["left"] = sold, left
+            f["realised"] = (f["received"] or 0.0) - cost * sold if sold else None
+            # Estimate for what is still held: what it is worth now, in base, minus its share of the cost.
+            f["unrealised"] = left * tv / bv - cost * left if left and bv and tv else None
+            f["realised_div"] = f["realised"] * bv if f["realised"] is not None and bv else None
+            f["unrealised_div"] = f["unrealised"] * bv if f["unrealised"] is not None and bv else None
             out.append(f)
         used = {i for f in out for i in (f["base"], f["target"])}
         return {"flips": out, "items": _items(self.names(), used, val)}
@@ -164,19 +168,23 @@ class App:
         received = body.get("received")
         received = _amount(received, "received", allow_zero=True) if received not in (None, "") else None
         now = int(time.time())
+        done = received is not None  # a sale entered with the flip is a sale of all of it
         fid = self.store.execute(
-            "INSERT INTO flips (created_at, league, base, target, spent, qty, received, closed_at, note) "
-            "VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO flips (created_at, league, base, target, spent, qty, received, sold_qty, closed_at, note) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
             (now, self.collector.league, str(body["base"])[:200], str(body["target"])[:200], spent, qty, received,
-             now if received is not None else None, str(body.get("note", ""))[:500]),
+             qty if done else None, now if done else None, str(body.get("note", ""))[:500]),
         )
         return {"id": fid}
 
-    def close_flip(self, fid, body):
+    def sell_flip(self, fid, body):
+        """Record a sale: `qty` of the item (left out = everything still held) for `received` base."""
+        qty = body.get("qty")
+        qty = _amount(qty, "qty") if qty not in (None, "") else None
+        if body.get("received") in (None, ""):
+            raise ValueError("missing received")
         received = _amount(body["received"], "received", allow_zero=True)
-        self.store.execute(
-            "UPDATE flips SET received=?, closed_at=? WHERE id=?", (received, int(time.time()), fid)
-        )
+        self.store.sell_flip(fid, qty, received)
         return {"ok": True}
 
     def delete_flip(self, fid):
@@ -339,9 +347,9 @@ def make_handler(app: App, port: int, local_only: bool):
                 return self._json({"ok": True})
             if path == "/api/flips":
                 return self._guard(lambda: app.add_flip(self._body()))
-            m = re.fullmatch(r"/api/flips/(\d+)/close", path)
+            m = re.fullmatch(r"/api/flips/(\d+)/(sell|close)", path)  # close: the old name, sells everything left
             if m:
-                return self._guard(lambda: app.close_flip(int(m.group(1)), self._body()))
+                return self._guard(lambda: app.sell_flip(int(m.group(1)), self._body()))
             self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
 
         def do_DELETE(self):

@@ -16,7 +16,7 @@ Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of his
 |---|---|
 | **Opportunities** | On the left, currency pairs where prices move enough to buy low and sell high, best first, filterable by the in-game exchange categories (Currency, Essences, Runes, …). Pick one to see on the right its hourly price chart (average price, cheapest to most expensive trade, amount traded), its key numbers, the trade loops it is part of, and a quick form to write down a flip. |
 | **Trade loops** | Chains of three trades (e.g. c → ex → div → c) that end with more than you started with, written out as steps. |
-| **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. |
+| **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. Sell all or part of a flip, in as many sales as you like: what you sold counts as profit made, and what you still hold is estimated at today's prices. |
 
 **Screenshot reading.** Under the quick flip form and above the My flips form you can drop, paste or pick a
 screenshot of the exchange window, cropped to the order(s). The amounts are read from it and filled in;

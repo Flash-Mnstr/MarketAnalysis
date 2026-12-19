@@ -206,3 +206,8 @@ footer { padding: 16px 20px; color: var(--text-2); font-size: 12px; border-top: 
 .shot-list .mono { font-family: var(--mono); }
 .shot-list .warn, .small.warn { color: var(--warn); }
 input.from-shot { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+/* Sale form, opened under a flip by its Sell button. */
+.sell-row td { background: var(--raised); }
+.sell-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.sell-form .amt { width: 90px; font-family: var(--mono); }

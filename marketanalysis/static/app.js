@@ -133,8 +133,8 @@ const TEXT = {
 
   flips: {
     intro: "Write down your flips here to see what you actually earn.",
-    real: "Profit from finished flips",
-    unreal: "Open flips, if sold at today's prices",
+    real: "Profit from what you sold",
+    unreal: "What you still hold, if sold at today's prices",
     open: "Open flips",
     f1: "I paid",
     f2: "for",
@@ -145,11 +145,19 @@ const TEXT = {
     notFound: (what) => `No currency called "${what}". Type its name, like Divine Orb, or a short name, like div.`,
     ambiguous: (what, names) => `"${what}" fits several currencies (${names}). Type a bit more of the name.`,
     empty: "No flips yet. Add one with the form above.",
-    sold: "Mark as sold",
+    sold: "Sell",
     del: "Delete",
     open_: "not sold yet",
     estimate: "(estimate)",
-    soldPrompt: (base) => `How many ${base} did you get back?`,
+    partSold: (sold, qty, got, base) => `${sold} of ${qty} for ${got} ${base}`,
+    left: (n, item) => `${n} ${item} left`,
+    onRest: "on the rest",
+    sellLabel: "Sold",
+    sellOf: (left, item) => `of ${left} ${item} for`,
+    sellSave: "Save sale",
+    cancel: "Cancel",
+    sellQtyTip: "How many you sold. Less than you hold keeps the rest open.",
+    sellGotTip: "How much you got for them",
     delConfirm: "Delete this flip?",
   },
   shot: {
@@ -170,7 +178,7 @@ const TEXT = {
     failed: "Couldn't read that screenshot.",
   },
   flipCols: [
-    { label: "Date", cls: "l" }, { label: "Trade", cls: "l" }, "Sold back for", "Profit", "Profit (div)",
+    { label: "Date", cls: "l" }, { label: "Trade", cls: "l" }, "Sold", "Profit", "Profit (div)",
     { label: "Note", cls: "l" }, "",
   ],
 };
@@ -753,11 +761,9 @@ loaders.flips = async () => {
     Object.assign(ITEMS, j.items);
     let real = 0, unreal = 0, open = 0;
     for (const f of j.flips) {
-      if (f.received != null) real += f.profit_div ?? 0;
-      else {
-        open++;
-        unreal += f.profit_div ?? 0;
-      }
+      real += f.realised_div ?? 0;
+      unreal += f.unrealised_div ?? 0;
+      if (f.left > 0) open++;
     }
     $("#fl-real").innerHTML = `<span class="${cls(real)}">${signed(real)} div</span>`;
     $("#fl-unreal").innerHTML = `<span class="${cls(unreal)}">${signed(unreal)} div</span>`;
@@ -767,27 +773,35 @@ loaders.flips = async () => {
       tbody.innerHTML = `<tr><td colspan="7" class="l muted">${esc(F.empty)}</td></tr>`;
       return;
     }
+    // Sold: nothing yet, everything ("10 c"), or part of it ("70 of 90 for 10 c · 20 X left").
+    const soldCell = (f) => {
+      if (!f.sold_qty) return `<span class="muted">${esc(F.open_)}</span>`;
+      if (!f.left) return `${num(f.received)} ${esc(short(f.base))}`;
+      return `${esc(F.partSold(num(f.sold_qty), num(f.qty), num(f.received), short(f.base)))}<br><span class="muted">${esc(F.left(num(f.left), short(f.target)))}</span>`;
+    };
+    // Profit: what the sales made, plus an estimate for what is still held (marked as such).
+    const profitCell = (made, rest, unit) => {
+      const parts = [];
+      if (made != null) parts.push(`<span class="${cls(made)}">${signed(made)}${unit}</span>`);
+      if (rest != null)
+        parts.push(`<span class="${cls(rest)}">${signed(rest)}${unit}</span> <span class="muted">${esc(made != null ? `${F.onRest} ${F.estimate}` : F.estimate)}</span>`);
+      return parts.join("<br>") || "–";
+    };
     tbody.innerHTML = j.flips
       .map(
         (f) => `<tr>
         <td class="l">${new Date(f.created_at * 1000).toLocaleString()}</td>
         <td class="l">${num(f.spent)} ${itemHtml(f.base)}<span class="sep">→</span>${num(f.qty)} ${itemHtml(f.target)}</td>
-        <td>${f.received == null ? `<span class="muted">${esc(F.open_)}</span>` : `${num(f.received)} ${esc(short(f.base))}`}</td>
-        <td class="${cls(f.profit)}">${signed(f.profit)} ${esc(short(f.base))}${f.unrealised ? ` <span class="muted">${esc(F.estimate)}</span>` : ""}</td>
-        <td class="${cls(f.profit_div)}">${signed(f.profit_div)}</td>
+        <td>${soldCell(f)}</td>
+        <td>${profitCell(f.realised, f.unrealised, ` ${esc(short(f.base))}`)}</td>
+        <td>${profitCell(f.realised_div, f.unrealised_div, "")}</td>
         <td class="l muted">${esc(f.note)}</td>
-        <td class="row-actions">${f.received == null ? `<button data-close="${f.id}" data-base="${esc(short(f.base))}">${esc(F.sold)}</button> ` : ""}<button data-del="${f.id}">${esc(F.del)}</button></td>
+        <td class="row-actions">${f.left > 0 ? `<button data-sell="${f.id}">${esc(F.sold)}</button> ` : ""}<button data-del="${f.id}">${esc(F.del)}</button></td>
       </tr>`
       )
       .join("");
-    tbody.querySelectorAll("[data-close]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const v = prompt(F.soldPrompt(b.dataset.base));
-        if (v == null || v === "" || isNaN(+v)) return;
-        await api(`/api/flips/${b.dataset.close}/close`, { method: "POST", body: JSON.stringify({ received: +v }) });
-        loaders.flips();
-      })
-    );
+    const byId = Object.fromEntries(j.flips.map((f) => [f.id, f]));
+    tbody.querySelectorAll("[data-sell]").forEach((b) => b.addEventListener("click", () => openSellRow(b, byId[b.dataset.sell])));
     tbody.querySelectorAll("[data-del]").forEach((b) =>
       b.addEventListener("click", async () => {
         if (!confirm(F.delConfirm)) return;
@@ -799,6 +813,38 @@ loaders.flips = async () => {
     $("#fl-error").textContent = TEXT.status.error(e.message);
   }
 };
+
+// A sale form in its own row under the flip: how many were sold (default: all still held) and for how much.
+function openSellRow(button, f) {
+  const F = TEXT.flips;
+  const row = button.closest("tr");
+  if (row.nextElementSibling?.classList.contains("sell-row")) return row.nextElementSibling.querySelector("input").focus();
+  const tr = document.createElement("tr");
+  tr.className = "sell-row";
+  tr.innerHTML = `<td colspan="7" class="l"><form class="sell-form" autocomplete="off">
+      <span>${esc(F.sellLabel)}</span>
+      <input name="qty" type="number" step="any" min="0" max="${f.left}" value="${f.left}" required class="amt" title="${esc(F.sellQtyTip)}">
+      <span>${esc(F.sellOf(num(f.left), short(f.target)))}</span>
+      <input name="received" type="number" step="any" min="0" required class="amt" title="${esc(F.sellGotTip)}">
+      <span>${esc(short(f.base))}</span>
+      <button type="submit" class="primary">${esc(F.sellSave)}</button>
+      <button type="button" data-cancel>${esc(F.cancel)}</button>
+      <span class="error" role="alert"></span>
+    </form></td>`;
+  row.after(tr);
+  const form = $("form", tr);
+  form.received.focus();
+  $("[data-cancel]", tr).onclick = () => tr.remove();
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      await api(`/api/flips/${f.id}/sell`, { method: "POST", body: JSON.stringify({ qty: form.qty.value, received: form.received.value }) });
+      loaders.flips();
+    } catch (e) {
+      $(".error", tr).textContent = e.message;
+    }
+  });
+}
 
 $("#fl-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
