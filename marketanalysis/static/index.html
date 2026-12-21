@@ -14,6 +14,7 @@
     <button type="button" role="tab" data-tab="spreads" aria-selected="true"></button>
     <button type="button" role="tab" data-tab="triangles" aria-selected="false"></button>
     <button type="button" role="tab" data-tab="flips" aria-selected="false"></button>
+    <button type="button" role="tab" data-tab="stash" aria-selected="false"></button>
   </nav>
   <div class="status" id="status" aria-live="polite"></div>
   <button type="button" id="refresh" class="btn"></button>
@@ -172,10 +173,34 @@
       <table class="data" id="fl-table"><thead><tr></tr></thead><tbody></tbody></table>
     </div>
   </section>
+
+  <!-- Stash value: read a currency-tab screenshot, value it at the last hour's prices -->
+  <section class="tab view" id="tab-stash" hidden>
+    <dl class="tally">
+      <div><dt data-text="stash.totalChaos"></dt><dd id="st-chaos">–</dd></div>
+      <div><dt data-text="stash.totalDiv"></dt><dd id="st-div">–</dd></div>
+      <div><dt data-text="stash.pricesAt"></dt><dd id="st-hour">–</dd></div>
+      <div><dt data-text="stash.toCheck"></dt><dd id="st-check">–</dd></div>
+    </dl>
+    <div class="shot-bar">
+      <div class="shot-drop" id="st-drop" tabindex="0">
+        <span data-text="stash.drop"></span>
+        <button type="button" class="ghost" data-text="stash.choose"></button>
+        <input type="file" accept="image/png" hidden>
+      </div>
+      <div class="shot-msg small" id="st-msg" role="status"></div>
+    </div>
+    <div class="ledger">
+      <p class="muted" id="st-empty" data-text="stash.empty"></p>
+      <table class="data" id="st-table" hidden><thead><tr></tr></thead><tbody></tbody></table>
+      <details class="how"><summary data-text="how"></summary><div data-text="stash.how"></div></details>
+    </div>
+  </section>
 </main>
 
 <footer data-text="footer"></footer>
 <script src="/app.js"></script>
 <script src="/screenshot.js"></script>
+<script src="/stash.js"></script>
 </body>
 </html>

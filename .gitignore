@@ -11,3 +11,7 @@ __pycache__/
 .env
 .env.*
 .claude/settings.local.json
+
+# Real stash screenshots used by tests/test_stash.py: personal, kept local only
+tests/fixtures/stash_*.png
+tests/fixtures/stash_*.json

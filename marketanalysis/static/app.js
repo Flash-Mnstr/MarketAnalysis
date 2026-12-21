@@ -12,8 +12,8 @@ const TEXT = {
     "Prices: Grinding Gear Games' public currency exchange data, updated hourly. Item names: RePoE. Icons: poe.ninja. " +
     "Gold fees: poe2db. This tool only reads public data. It never touches the game.",
 
-  tabs: { spreads: "Opportunities", triangles: "Trade loops", flips: "My flips" },
-  tabKeys: { spreads: "1", triangles: "2", flips: "3" },
+  tabs: { spreads: "Opportunities", triangles: "Trade loops", flips: "My flips", stash: "Stash value" },
+  tabKeys: { spreads: "1", triangles: "2", flips: "3", stash: "4" },
 
   status: {
     league: (lg) => `${lg} league`,
@@ -286,6 +286,45 @@ const TEXT = {
     loadFailed: "The screenshot reader couldn't load.",
     failed: "Couldn't read that screenshot.",
   },
+  stash: {
+    totalChaos: "Stash value",
+    totalDiv: "In divine",
+    pricesAt: "Prices from the hour",
+    toCheck: "Amounts to check",
+    drop: "Drop a screenshot of your currency stash tab here (PNG), paste it, or",
+    choose: "choose a screenshot",
+    reading: "Reading the screenshot…",
+    read: (n, check) => `Read ${n} stacks.` + (check ? ` ${check} marked amounts may be misread: check them against the game.` : " Check the amounts against the game."),
+    failed: "Couldn't read that screenshot.",
+    notPng: "That isn't a PNG image. Save the screenshot as PNG (JPEG blurs the numbers).",
+    empty: "No stash read yet. Drop a screenshot of the currency stash tab above.",
+    chaosUnit: (x) => `${x} c`,
+    divUnit: (x) => `${x} div`,
+    noPrices: "no prices yet",
+    hourOf: (from, to, ago) => `${from}–${to} (${ago})`,
+    unknownSlot: (id) => `Unidentified slot (${id})`,
+    pickItem: "pick the item…",
+    pickTip: "Which item is in this slot? Your choice is remembered for this slot.",
+    checkTip: "This amount may be misread. Compare it with the game and correct it here.",
+    dayPrice: "24 h",
+    dayPriceTip: "Not traded in the last hour: priced at its 24 h average instead.",
+    noPrice: "no price",
+    emptyGroup: "Empty or unread slots: type an amount if the slot isn't empty",
+    how:
+      "The screenshot is read on this computer, by comparing the stack numbers with stored pictures of the digits 0–9. " +
+      "Which item is in which slot comes from the tab's fixed layout, not from the icons. " +
+      "Amounts that fit less well are marked: check those against the game, and correct any amount by typing in it. " +
+      "Each item is valued at the average price it traded at in the newest hour of exchange data; items that didn't trade " +
+      "that hour use their 24 h average. Chaos and divine totals use the same hour's rate. " +
+      "This is what the stash would fetch at those average prices; selling it all would take time, gold and some margin.",
+  },
+  stashCols: [
+    { label: "Item", cls: "l" },
+    { label: "Amount", tip: "As read from the screenshot. Type to correct it." },
+    { label: "Price (c)", tip: "One item's price in chaos, from the last hour's trades." },
+    { label: "Value (c)" },
+    { label: "Value (div)" },
+  ],
   flipCols: [
     { label: "Date", cls: "l" }, { label: "Trade", cls: "l" },
     { label: "Bought at", tip: "Ratio you bought at, as the exchange shows it: items bought : currency paid." },
@@ -421,11 +460,12 @@ function applyText() {
   headerRow($("#tr-table thead tr"), TEXT.loopCols);
   headerRow($("#pd-table thead tr"), TEXT.pairCols);
   headerRow($("#fl-table thead tr"), TEXT.flipCols);
+  headerRow($("#st-table thead tr"), TEXT.stashCols);
 }
 
 // ---------- tabs ------------------------------------------------------
 const loaders = {};
-const TAB_HASH = { spreads: "opportunities", triangles: "loops", flips: "flips" };
+const TAB_HASH = { spreads: "opportunities", triangles: "loops", flips: "flips", stash: "stash" };
 const OLD_HASH = { history: "spreads" }; // the old Price history tab now lives in Opportunities
 let activeTab = "spreads";
 function showTab(name) {
@@ -1480,7 +1520,7 @@ $("#fl-form").addEventListener("submit", async (ev) => {
 });
 
 // ---------- keyboard ----------------------------------------------------
-// 1–3 tabs, / search, J/K or arrows through the pairs, L logs the ticket's flip. Not while typing.
+// 1–4 tabs, / search, J/K or arrows through the pairs, L logs the ticket's flip. Not while typing.
 document.addEventListener("keydown", (ev) => {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const el = document.activeElement;
@@ -1489,7 +1529,7 @@ document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") el.blur();
     return;
   }
-  const tab = { 1: "spreads", 2: "triangles", 3: "flips" }[ev.key];
+  const tab = { 1: "spreads", 2: "triangles", 3: "flips", 4: "stash" }[ev.key];
   if (tab) return showTab(tab);
   if (activeTab !== "spreads") return;
   if (ev.key === "/") {

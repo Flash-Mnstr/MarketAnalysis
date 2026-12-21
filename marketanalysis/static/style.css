@@ -333,3 +333,9 @@ input.from-shot { border-color: var(--div); box-shadow: 0 0 0 1px var(--div); }
   .flash { animation: flash 0.6s ease-out; }
   @keyframes flash { from { background: rgba(159, 203, 234, 0.25); } to { background: transparent; } }
 }
+
+/* Stash value */
+#st-table input.q { width: 80px; text-align: right; }
+#st-table input.q.check { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+#st-table input.st-pick { width: 230px; }
+.shot-msg.warn { color: var(--gold); }
