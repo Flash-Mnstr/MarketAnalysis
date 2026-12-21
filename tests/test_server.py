@@ -125,6 +125,58 @@ class FlipEndpointsTest(unittest.TestCase):
         self.assertIsNone(f["unrealised"])  # no prices stored for these items
         self.assertIsNone(f["closed_at"])
 
+    def test_split_keeps_the_fill_and_relists_the_rest_at_the_flip_ratio(self):
+        # The exchange closed a buy of 100 Z for 200 X after 33 Z for 66 X.
+        fid = self.add(spent=200, qty=100, note="n")
+        s = self.app.split_flip(fid, {"qty": 33})
+        self.assertEqual((s["qty"], s["spent"], s["rest_qty"], s["rest_spent"]), (33, 66, 67, 134))
+        f, rest = self.flip(fid), self.flip(s["new_id"])
+        self.assertEqual((f["qty"], f["spent"], f["left"]), (33, 66, 33))
+        self.assertEqual((rest["qty"], rest["spent"], rest["left"], rest["note"]), (67, 134, 67, "n"))
+        self.assertEqual((rest["base"], rest["target"]), ("base", "target"))
+
+    def test_split_at_a_new_ratio_rounds_to_whole_currency(self):
+        fid = self.add(spent=200, qty=100)
+        s = self.app.split_flip(fid, {"qty": 33, "spent": 65, "ratio": 2.1})
+        self.assertEqual((s["spent"], s["rest_spent"]), (65, 141))  # 67 * 2.1 = 140.7
+        s = self.app.split_flip(s["new_id"], {"qty": 7, "rest_qty": 60, "rest_spent": 150})
+        self.assertEqual(self.flip(s["new_id"])["spent"], 150)
+
+    def test_split_amounts(self):
+        self.assertEqual(server.split_amounts(100, 200, 33),
+                         {"qty": 33, "spent": 66, "rest_qty": 67, "rest_spent": 134})
+        self.assertEqual(server.split_amounts(90, 1, 87)["rest_spent"], 3 / 90)  # under 1: not rounded to 0
+        for bad in (0, 100, 150):
+            with self.subTest(qty=bad), self.assertRaisesRegex(ValueError, "filled part"):
+                server.split_amounts(100, 200, bad)
+
+    def test_split_keeps_sales_on_the_filled_part(self):
+        fid = self.add(spent=200, qty=100)
+        self.app.sell_flip(fid, {"qty": 20, "received": 50})
+        with self.assertRaisesRegex(ValueError, "already sold"):
+            self.app.split_flip(fid, {"qty": 10})
+        s = self.app.split_flip(fid, {"qty": 20})  # all of the fill is sold: that part closes
+        f = self.flip(fid)
+        self.assertEqual((f["sold_qty"], f["left"]), (20, 0.0))
+        self.assertIsNotNone(f["closed_at"])
+        self.assertAlmostEqual(f["realised"], 50 - 40)
+        self.assertEqual(self.flip(s["new_id"])["left"], 80)
+
+    def test_split_refuses_a_sold_out_or_missing_flip(self):
+        fid = self.add(spent=10, qty=90, received=12)
+        with self.assertRaisesRegex(ValueError, "fully sold"):
+            self.app.split_flip(fid, {"qty": 10})
+        with self.assertRaisesRegex(ValueError, "no longer exists"):
+            self.app.split_flip(999, {"qty": 10})
+        with self.assertRaisesRegex(ValueError, "missing qty"):
+            self.app.split_flip(self.add(spent=10, qty=90), {})
+
+    def test_split_with_no_rest_only_shrinks_the_flip(self):
+        fid = self.add(spent=200, qty=100)
+        s = self.app.split_flip(fid, {"qty": 33, "rest_qty": 0})
+        self.assertIsNone(s["new_id"])
+        self.assertEqual(len(self.app.flips({})["flips"]), 1)
+
     def test_open_flip_has_no_realised_profit(self):
         f = self.flip(self.add(spent=10, qty=90))
         self.assertEqual(f["sold_qty"], 0)
