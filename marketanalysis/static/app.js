@@ -256,6 +256,17 @@ const TEXT = {
     sellRatioTip: "The ratio to sell at: items you give : currency you get, the same order as “Bought at”. Starts at today's price.",
     sellNone: (item) => `Not enough ${item} for 1 at this ratio.`,
     boughtAt: (r) => `You bought at ${r}.`,
+    split: "Split",
+    splitTip: "The exchange filled only part of the order: keep what filled here and make the rest a new flip.",
+    splitFilled: "Filled",
+    splitQtyTip: "How many of the item the order actually bought before the exchange closed it.",
+    splitSpentTip: "What those cost. Starts at the flip's ratio.",
+    splitRatio: "Rest at",
+    splitRatioTip: "The ratio to re-list the rest at: items you buy : currency you pay, the same order as “Bought at”. Starts at the flip's ratio.",
+    splitRest: "Rest",
+    splitRestTip: "What the new order for the rest pays. Follows the ratio until you type here.",
+    splitOrder: (r) => `New buy order for the rest, at ${r}:`,
+    splitSave: "Split flip",
     delConfirm: "Delete this flip?",
   },
   shot: {
@@ -1265,7 +1276,7 @@ loaders.flips = async () => {
         <td>${profitCell(f.realised_div, f.unrealised_div, "")}</td>
         <td class="gold">${goldText(f.gold)}</td>
         <td class="l muted">${esc(f.note)}</td>
-        <td><div class="row-actions">${f.left > 0 ? `<button type="button" data-sell="${f.id}">${esc(F.sold)}</button>` : ""}<button type="button" data-del="${f.id}">${esc(F.del)}</button></div></td>
+        <td><div class="row-actions">${f.left > 0 ? `<button type="button" data-sell="${f.id}">${esc(F.sold)}</button><button type="button" data-split="${f.id}" title="${esc(F.splitTip)}">${esc(F.split)}</button>` : ""}<button type="button" data-del="${f.id}">${esc(F.del)}</button></div></td>
       </tr>`;
     // Open flips first: they're the ones that still need a sell order.
     const opened = j.flips.filter((f) => f.left > 0), closed = j.flips.filter((f) => !(f.left > 0));
@@ -1273,6 +1284,7 @@ loaders.flips = async () => {
     tbody.innerHTML = group(F.openGroup(opened.length), opened) + group(F.closedGroup(closed.length), closed);
     const byId = Object.fromEntries(j.flips.map((f) => [f.id, f]));
     tbody.querySelectorAll("[data-sell]").forEach((b) => b.addEventListener("click", () => openSellRow(b, byId[b.dataset.sell])));
+    tbody.querySelectorAll("[data-split]").forEach((b) => b.addEventListener("click", () => openSplitRow(b, byId[b.dataset.split])));
     tbody.querySelectorAll("[data-del]").forEach((b) =>
       b.addEventListener("click", async () => {
         if (!confirm(F.delConfirm)) return;
@@ -1287,12 +1299,25 @@ loaders.flips = async () => {
 
 // A sale form in its own row under the flip: how many were sold (default: all still held) and for how much,
 // with the order boxes for the sell ratio next to it.
-function openSellRow(button, f) {
-  const F = TEXT.flips;
-  const row = button.closest("tr");
-  if (row.nextElementSibling?.classList.contains("sell-row")) return row.nextElementSibling.querySelector("input").focus();
+// The form row under a flip, for selling or splitting it: an open one of the same kind is focused, one of the
+// other kind is replaced. Returns the new row, or null when one was already open.
+function formRow(button, kind) {
+  const row = button.closest("tr"), next = row.nextElementSibling;
+  if (next?.classList.contains("sell-row")) {
+    if (next.dataset.kind === kind) return next.querySelector("input").focus(), null;
+    next.remove();
+  }
   const tr = document.createElement("tr");
   tr.className = "sell-row";
+  tr.dataset.kind = kind;
+  row.after(tr);
+  return tr;
+}
+
+function openSellRow(button, f) {
+  const F = TEXT.flips;
+  const tr = formRow(button, "sell");
+  if (!tr) return;
   tr.innerHTML = `<td colspan="9"><form class="sell-form" autocomplete="off">
       <div class="sellin">
         <span>${esc(F.sellLabel)}</span>
@@ -1312,7 +1337,6 @@ function openSellRow(button, f) {
       </div>
       <div class="sell-calc"><div class="calc-out"></div><p class="muted">${esc(F.boughtAt(ratioText(f.qty, f.spent)))}</p></div>
     </form></td>`;
-  row.after(tr);
   const form = $("form", tr);
   // Sell ratio, items : currency like "Bought at": start at today's price, smaller side 1.
   const bv = ITEMS[f.base]?.div, tv = ITEMS[f.target]?.div;
@@ -1342,6 +1366,81 @@ function openSellRow(button, f) {
     ev.preventDefault();
     try {
       await api(`/api/flips/${f.id}/sell`, { method: "POST", body: JSON.stringify({ qty: form.qty.value, received: form.received.value }) });
+      loaders.flips();
+    } catch (e) {
+      $(".error", tr).textContent = e.message;
+    }
+  });
+}
+
+// Exchange orders take whole numbers: round to one, unless that would make it 0 (same as the server).
+const whole = (x) => (Math.floor(x + 0.5) >= 1 ? Math.floor(x + 0.5) : x);
+
+// Split a buy order that only partly filled (the exchange closes it after some of it trades): the flip keeps
+// what filled, and the rest becomes a new open flip priced at the ratio you want to re-list it at.
+function openSplitRow(button, f) {
+  const F = TEXT.flips;
+  const tr = formRow(button, "split");
+  if (!tr) return;
+  const own = f.spent / f.qty; // base per item
+  const filled0 = Math.max(f.sold_qty || 0, Math.floor(f.qty / 2));
+  tr.innerHTML = `<td colspan="9"><form class="sell-form" autocomplete="off">
+      <div class="sellin">
+        <span>${esc(F.splitFilled)}</span>
+        <input name="qty" type="number" step="any" min="${f.sold_qty || 0}" max="${f.qty}" value="${filled0}" required title="${esc(F.splitQtyTip)}">
+        <span>${esc(F.sellOf(num(f.qty), short(f.target)))}</span>
+        <span>${esc(F.sellFor)}</span>
+        <input name="spent" type="number" step="any" min="0" required title="${esc(F.splitSpentTip)}">
+        <span>${esc(short(f.base))}</span>
+        <span title="${esc(F.splitRatioTip)}">${esc(F.splitRatio)}</span>
+        <span><input name="rh" type="number" step="any" min="0" title="${esc(F.splitRatioTip)}" aria-label="ratio: ${esc(itemName(f.target))} bought"> ${esc(short(f.target))}</span>
+        <span>: <input name="rw" type="number" step="any" min="0" title="${esc(F.splitRatioTip)}" aria-label="ratio: ${esc(itemName(f.base))} paid"> ${esc(short(f.base))}</span>
+        <span>${esc(F.splitRest)}</span>
+        <span class="rest-qty"></span>
+        <span><input name="rest_spent" type="number" step="any" min="0" required title="${esc(F.splitRestTip)}"> ${esc(short(f.base))}</span>
+        <div class="acts">
+          <button type="submit" class="btn primary">${esc(F.splitSave)}</button>
+          <button type="button" class="btn" data-cancel>${esc(F.cancel)}</button>
+          <span class="error" role="alert"></span>
+        </div>
+      </div>
+      <div class="sell-calc"><div class="calc-out"></div><p class="muted">${esc(F.boughtAt(ratioText(f.qty, f.spent)))}</p></div>
+    </form></td>`;
+  const form = $("form", tr);
+  // Re-list ratio, items : currency like "Bought at": starts at the flip's own ratio, smaller side 1.
+  if (own >= 1) [form.rw.value, form.rh.value] = [+own.toPrecision(4), 1];
+  else [form.rw.value, form.rh.value] = [1, +(1 / own).toPrecision(4)];
+  // The amounts follow the inputs until you type in them yourself.
+  const typed = { spent: false, rest_spent: false };
+  for (const k of Object.keys(typed)) form[k].addEventListener("input", () => (typed[k] = form[k].value !== ""));
+  const calc = () => {
+    const out = $(".sell-calc .calc-out", tr);
+    const filled = +form.qty.value, rw = +form.rw.value, rh = +form.rh.value;
+    const rest = f.qty - filled;
+    $(".rest-qty", tr).textContent = rest > 0 ? `${num(rest)} ${short(f.target)} ${F.sellFor}` : "–";
+    if (!typed.spent) form.spent.value = filled > 0 ? whole(filled * own) : "";
+    if (!(filled > 0 && rest > 0)) return (out.innerHTML = "");
+    if (!typed.rest_spent && rw > 0 && rh > 0) form.rest_spent.value = whole((rest * rw) / rh);
+    const restSpent = +form.rest_spent.value;
+    // The new buy order: I want the rest of the item, I have the currency for it.
+    out.innerHTML = restSpent > 0
+      ? `<p class="muted">${esc(F.splitOrder(ratioText(rest, restSpent)))}</p>${tradeBoxes(rest, f.target, restSpent, f.base)}`
+      : "";
+    bindCopy(out);
+  };
+  for (const n of ["qty", "rw", "rh", "rest_spent"]) form[n].addEventListener("input", calc);
+  calc();
+  form.qty.focus();
+  form.qty.select();
+  $("[data-cancel]", tr).onclick = () => tr.remove();
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      const rest = f.qty - +form.qty.value;
+      await api(`/api/flips/${f.id}/split`, {
+        method: "POST",
+        body: JSON.stringify({ qty: form.qty.value, spent: form.spent.value, rest_qty: rest, rest_spent: form.rest_spent.value }),
+      });
       loaders.flips();
     } catch (e) {
       $(".error", tr).textContent = e.message;

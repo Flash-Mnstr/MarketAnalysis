@@ -109,6 +109,38 @@ class Store:
             )
             self._conn.commit()
 
+    def split_flip(self, fid: int, qty: float, spent: float, rest_qty: float, rest_spent: float):
+        """Split a flip whose buy order only partly filled: it keeps `qty` of the item for `spent` base,
+        and the rest becomes a new open flip of `rest_qty` for `rest_spent` (none if rest_qty is 0).
+        Sales already recorded stay on the original, so it must keep at least what was sold.
+        Returns the new flip's id, or None."""
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM flips WHERE id=?", (fid,)).fetchone()
+            if row is None:
+                raise ValueError("this flip no longer exists")
+            total, sold = row["qty"], flip_sold(row)
+            if total - sold <= total * 1e-9:
+                raise ValueError("this flip is already fully sold")
+            if qty >= total * (1 - 1e-9):
+                raise ValueError(f"the filled part must be less than the {total:g} of the flip")
+            if qty < sold * (1 - 1e-9):
+                raise ValueError(f"{sold:g} of this flip are already sold; the filled part can't be less")
+            now = int(time.time())
+            done = qty - sold <= qty * 1e-9  # everything filled is already sold: the original closes
+            self._conn.execute(
+                "UPDATE flips SET qty=?, spent=?, sold_qty=?, closed_at=? WHERE id=?",
+                (qty, spent, qty if done else row["sold_qty"], now if done else None, fid),
+            )
+            new_id = None
+            if rest_qty > 0:
+                new_id = self._conn.execute(
+                    "INSERT INTO flips (created_at, league, base, target, spent, qty, received, sold_qty, closed_at, note) "
+                    "VALUES (?,?,?,?,?,?,NULL,NULL,NULL,?)",
+                    (now, row["league"], row["base"], row["target"], rest_spent, rest_qty, row["note"]),
+                ).lastrowid
+            self._conn.commit()
+            return new_id
+
     def get_meta(self, key: str, default=None):
         rows = self.query("SELECT value FROM meta WHERE key=?", (key,))
         return rows[0]["value"] if rows else default

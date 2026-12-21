@@ -206,6 +206,27 @@ class App:
         self.store.sell_flip(fid, qty, received)
         return {"ok": True}
 
+    def split_flip(self, fid, body):
+        """Split a partly filled buy: `qty` of the item filled (for `spent` base, default: the flip's ratio);
+        the rest becomes a new flip at `ratio` base per item (default: the flip's ratio), or exactly
+        `rest_qty` for `rest_spent` when given."""
+        rows = self.store.query("SELECT qty, spent FROM flips WHERE id=?", (fid,))
+        if not rows:
+            raise ValueError("this flip no longer exists")
+        if body.get("qty") in (None, ""):
+            raise ValueError("missing qty")
+        opt = lambda k, zero=False: _amount(body[k], k, allow_zero=zero) if body.get(k) not in (None, "") else None
+        s = split_amounts(rows[0]["qty"], rows[0]["spent"], _amount(body["qty"], "qty"),
+                          opt("spent"), opt("ratio"))
+        if (rq := opt("rest_qty", True)) is not None:
+            s["rest_qty"] = rq
+        if (rs := opt("rest_spent", True)) is not None:
+            s["rest_spent"] = rs
+        if s["rest_qty"] > 0 and not s["rest_spent"] > 0:
+            raise ValueError("rest_spent must be a positive number")
+        s["new_id"] = self.store.split_flip(fid, s["qty"], s["spent"], s["rest_qty"], s["rest_spent"])
+        return s
+
     def delete_flip(self, fid):
         self.store.execute("DELETE FROM flips WHERE id=?", (fid,))
         return {"ok": True}
@@ -265,6 +286,31 @@ def _amount(v, name, allow_zero=False):
     if not math.isfinite(x) or x > MAX_AMOUNT or x < 0 or (x == 0 and not allow_zero):
         raise ValueError(f"{name} must be a {'non-negative' if allow_zero else 'positive'} number up to {MAX_AMOUNT:g}")
     return x
+
+
+def _whole(x):
+    """Exchange orders take whole numbers: round to one, unless that would make it 0."""
+    r = math.floor(x + 0.5)
+    return float(r) if r >= 1 else x
+
+
+def split_amounts(total_qty, total_spent, qty, spent=None, ratio=None):
+    """The amounts of a flip split after a partial fill: a buy of `total_qty` item for `total_spent` base
+    of which `qty` filled. The filled part costs `spent` (default: its share at the flip's ratio); the
+    rest, `total_qty - qty` item, is priced at `ratio` base per item (default: the flip's own ratio).
+    Base amounts are rounded to whole numbers, as the exchange wants them.
+
+    100 Z for 200 X, 33 filled: 33 Z for 66 X, and the rest 67 Z for 134 X (or 141 X at ratio 2.1)."""
+    if not 0 < qty < total_qty:
+        raise ValueError(f"the filled part must be more than 0 and less than {total_qty:g}")
+    own = total_spent / total_qty
+    rest_qty = total_qty - qty
+    return {
+        "qty": qty,
+        "spent": spent if spent is not None else _whole(qty * own),
+        "rest_qty": rest_qty,
+        "rest_spent": _whole(rest_qty * (ratio if ratio is not None else own)),
+    }
 
 
 def _is_loopback(host):
@@ -387,6 +433,9 @@ def make_handler(app: App, port: int, local_only: bool):
             m = re.fullmatch(r"/api/flips/(\d+)/(sell|close)", path)  # close: the old name, sells everything left
             if m:
                 return self._guard(lambda: app.sell_flip(int(m.group(1)), self._body()))
+            m = re.fullmatch(r"/api/flips/(\d+)/split", path)
+            if m:
+                return self._guard(lambda: app.split_flip(int(m.group(1)), self._body()))
             self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
 
         def do_DELETE(self):
@@ -406,7 +455,7 @@ def serve(store: Store, collector: Collector, host: str, port: int) -> None:
     if not local_only:
         log.warning(
             "binding to %s: the dashboard has no login, so anyone who can reach this address "
-            "can read, add and delete your flips", host)
+            "can read and change your flips", host)
     httpd = ThreadingHTTPServer((host, port), make_handler(app, port, local_only))
     log.info("dashboard on http://%s:%d", host, port)
     try:
