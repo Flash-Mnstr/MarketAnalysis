@@ -83,6 +83,35 @@ class NameHelpersTest(unittest.TestCase):
         self.assertEqual(cats(e, "Metadata/Items/Foo/Bar"), {"essences"})
 
 
+class PairsEndpointTest(unittest.TestCase):
+    N = 600
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self._tmp.name) / "t.db")
+        self.app = server.App(self.store, SimpleNamespace(league="L"))
+        rate = 1 / 10
+        self.store.save_hour("L", 3600, [
+            (DIV, f"Metadata/Items/Test/{i:03}", 10 + i, (10 + i) / rate, rate / 1.1, rate * 1.2, None, None, None, None)
+            for i in range(self.N)
+        ])
+
+    def tearDown(self):
+        self.store._conn.close()
+        self._tmp.cleanup()
+
+    def test_every_matching_pair_is_sent(self):
+        self.assertEqual(len(self.app.pairs({"hours": ["1"]})["pairs"]), self.N)
+
+    def test_best_score_ignores_the_search(self):
+        everything = self.app.pairs({"hours": ["1"]})
+        self.assertAlmostEqual(everything["best_score"], max(p["score"] for p in everything["pairs"]))
+        one = self.app.pairs({"hours": ["1"], "q": ["000"]})
+        self.assertEqual(len(one["pairs"]), 1)
+        self.assertEqual(one["best_score"], everything["best_score"])
+        self.assertLess(one["pairs"][0]["score"], one["best_score"])
+
+
 class FlipEndpointsTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

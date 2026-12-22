@@ -100,7 +100,8 @@ def pair_stats(rows, window_hours: int, min_vol: float = 0.0):
 
         vwap = oriented(va / vb)
         last = hrs[-1]
-        last_rate = oriented(last["vol_a"] / last["vol_b"]) if last["hour"] == latest_hour else None
+        recent = oriented(last["vol_a"] / last["vol_b"])
+        last_rate = recent if last["hour"] == latest_hour else None
 
         # Edge: per hour, distance from the average to the *nearer* extreme trade.
         # One side is often a fat-finger fill (e.g. 1 Divine for 25 Exalted), the
@@ -129,6 +130,7 @@ def pair_stats(rows, window_hours: int, min_vol: float = 0.0):
             "hi": hi_item, "lo": lo_item, "a": a, "b": b,
             "price": vwap,               # lo per hi, window VWAP
             "last": last_rate,           # lo per hi, latest hour average
+            "recent": recent,            # lo per hi, average of the last hour it traded in
             "trend": (last_rate / vwap - 1) if last_rate and vwap else None,
             "edge": edge,                # median nearer-extreme distance from average
             "swing": swing,              # median |hour-over-hour change| of the average

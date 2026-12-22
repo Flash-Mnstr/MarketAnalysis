@@ -78,7 +78,9 @@ Each tab can be opened directly: `#opportunities`, `#loops`, `#flips`, `#stash` 
 | **Hourly move** | How much the average price typically changes from one hour to the next. |
 | **Traded per hour** | Average amount traded per hour, valued in Divine Orbs. |
 | **Orders waiting** | Value of the orders listed on the thinner side of the order book, in Divine Orbs. |
-| **Opportunity** | Room to flip × √(traded per hour), shown as 1–5 stars relative to the rest of the list. |
+| **Opportunity** | Room to flip × √(traded per hour), shown from 0 to 100: 100 is the best pair at the window and minimum you picked. |
+| **Profit at ~5 div** | What the order ticket's opening prices make with a stake of about 5 div, after rounding both orders to whole numbers. "from 7 div" means it only pays from that amount. |
+| **Your gain** | For a trade loop: what you end up with for your stake, with every order rounded to whole numbers. |
 | **Seen in X of Y hours** | For a trade loop: in how many separate hours it paid in the same direction. |
 | **Short names** | div = Divine Orb, ex = Exalted Orb, c = Chaos Orb, annul = Orb of Annulment, and so on (list in `app.js`). |
 

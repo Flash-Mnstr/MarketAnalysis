@@ -103,10 +103,11 @@ class App:
                 counts[c] += 1
             if cat and cat not in cats:
                 continue
-            if len(res) < 500:
-                res.append(p)
+            res.append(p)
         used = {i for p in res for i in (p["hi"], p["lo"])}
-        return {"pairs": res, "items": _items(names, used, val), "categories": counts}
+        # The best score at this window and minimum, whatever the other filters: the top of the 0-100 scale.
+        best = max((p["score"] for p in stats), default=0)
+        return {"pairs": res, "items": _items(names, used, val), "categories": counts, "best_score": best}
 
     def triangles(self, q):
         hours = _int(q, "hours", 6, 1, 24)

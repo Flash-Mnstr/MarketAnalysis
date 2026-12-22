@@ -43,6 +43,22 @@
     render();
   }
 
+  // ---------- before the first screenshot ----------
+  // A drawn stand-in for the tab, not a real stash: rows of slots with a stack number in each corner.
+  function exampleSvg() {
+    const amounts = [214, 38, 6, 512, 90, 17, 1240, 5, 73, 26, 3, 148, 41, 9, 660, 12, 84, 2];
+    const colours = ["--div", "--chaos", "--ex", "--gain", "--gold", "--loss"];
+    const slots = amounts.map((n, i) => {
+      const x = 14 + (i % 6) * 48, y = 14 + Math.floor(i / 6) * 48;
+      return `<rect class="slot" x="${x}" y="${y}" width="42" height="42" rx="2"/>` +
+        `<circle cx="${x + 23}" cy="${y + 25}" r="10" style="fill:var(${colours[(i * 5 + Math.floor(i / 6)) % 6]})"/>` +
+        `<text x="${x + 4}" y="${y + 13}">${n}</text>`;
+    });
+    return `<svg viewBox="0 0 310 166" role="img" aria-label="${esc(S.exampleCaption)}"><rect class="tab-bg" x="1" y="1" width="308" height="164" rx="5"/>${slots.join("")}</svg>`;
+  }
+  $("#st-empty").innerHTML = `<div><h3>${esc(S.emptyTitle)}</h3><ol>${S.steps.map((t) => `<li>${t}</li>`).join("")}</ol></div>` +
+    `<figure>${exampleSvg()}<figcaption>${esc(S.exampleCaption)}</figcaption></figure>`;
+
   // ---------- table ----------
   function rowHtml(sl) {
     const id = itemOf(sl);
@@ -55,7 +71,7 @@
     return `<tr data-slot="${esc(sl.id)}">
       <td class="l">${item}</td>
       <td><input type="number" min="0" step="1" value="${esc(qty)}" data-slot="${esc(sl.id)}"${check} aria-label="amount"></td>
-      <td class="st-price"></td><td class="st-val"></td><td class="st-div"></td></tr>`;
+      <td class="st-price"></td><td class="st-val"></td><td class="st-div"></td><td class="st-share"></td></tr>`;
   }
 
   function render() {
@@ -73,13 +89,14 @@
     const blank = reading.slots.filter((sl) => sl.qty == null && sl.name);
     $("tbody", table).innerHTML =
       filled.map(rowHtml).join("") +
-      (blank.length ? `<tr class="group-row"><td colspan="5">${esc(S.emptyGroup)}</td></tr>` + blank.map(rowHtml).join("") : "");
+      (blank.length ? `<tr class="group-row"><td colspan="6">${esc(S.emptyGroup)}</td></tr>` + blank.map(rowHtml).join("") : "");
     reprice();
   }
 
   // Values per row and the totals, without rebuilding the table (so typing in it isn't interrupted).
   function reprice() {
     const cd = chaosDiv();
+    const total = reading.slots.reduce((sum, sl) => sum + (sl.qty || 0) * (divOf(itemOf(sl)) || 0), 0);
     for (const tr of document.querySelectorAll("#st-table tbody tr[data-slot]")) {
       const sl = reading.slots.find((s) => s.id === tr.dataset.slot);
       const id = itemOf(sl), d = divOf(id);
@@ -89,6 +106,9 @@
       const v = sl.qty && d ? sl.qty * d : null;
       $(".st-val", tr).textContent = v != null && cd ? num(v / cd) : "";
       $(".st-div", tr).textContent = v != null ? num(v) : "";
+      const share = v && total ? v / total : null;
+      $(".st-share", tr).innerHTML = share == null ? "" :
+        `<span class="score"><span class="meter" aria-hidden="true"><b style="width:${Math.max(1, share * 100).toFixed(1)}%"></b></span>${share < 0.001 ? "<0.1%" : pct(share)}</span>`;
     }
     totals();
   }
@@ -105,8 +125,10 @@
     $("#st-div").textContent = reading && prices ? S.divUnit(num(div)) : "–";
     $("#st-check").textContent = reading ? String(check) : "–";
     $("#st-check").className = check ? "warn" : "";
+    const age = pricesHour ? Date.now() / 1000 - pricesHour - 3600 : 0;
+    $("#st-hour").className = isOld(age) ? "warn" : "";
     $("#st-hour").textContent = pricesHour
-      ? S.hourOf(hourLabel(pricesHour), timeLabel(pricesHour + 3600), agoText(Date.now() / 1000 - pricesHour - 3600))
+      ? S.hourOf(hourLabel(pricesHour), timeLabel(pricesHour + 3600), agoText(age))
       : S.noPrices;
   }
 

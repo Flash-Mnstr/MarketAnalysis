@@ -8,6 +8,7 @@ const TEXT = {
   refresh: "Check now",
   refreshTip: "Prices update once an hour; this checks right away.",
   how: "How is this calculated?",
+  notNumber: "Type a number, like 2.5",
   footer:
     "Prices: Grinding Gear Games' public currency exchange data, updated hourly. Item names: RePoE. Icons: poe.ninja. " +
     "Gold fees: poe2db. This tool only reads public data. It never touches the game.",
@@ -20,6 +21,7 @@ const TEXT = {
     noData: "No prices yet",
     upTo: (time, ago) => `Prices up to ${time} (${ago})`,
     next: (time) => `next update around ${time}`,
+    late: "waiting for newer prices",
     loading: (msg) => `loading history ${msg}…`,
     firstLoad: (msg) => `Downloading price history (${msg})… The tables fill in as it arrives.`,
     names: "downloading item names…",
@@ -86,7 +88,10 @@ const TEXT = {
     categoryCount: (label, n) => `${label} (${n})`,
     categoryTip: "Like the tabs of the in-game exchange. A pair belongs to the category of the item traded against Divine, Exalted or Chaos.",
     pairIn: "in",
-    count: (n, ok) => (ok == null ? `${n} pairs` : `${n} pairs, ${ok} within your gold budget`),
+    count: (n, ok, shown) => `${n} pairs` + (shown ? `, first ${shown} shown` : "") + (ok == null ? "" : `, ${ok} within your gold budget`),
+    paysFrom: (n, unit) => `from ${n} ${unit}`,
+    paysNever: "none",
+    noProfitTip: "Whole-number orders eat the profit at about 5 div. It starts to pay from this amount.",
     keys: "move",
     keysSearch: "search",
     keysLog: "log the flip",
@@ -98,7 +103,9 @@ const TEXT = {
       "<li><b>Room to flip</b>: how far from the average price trades happened, on the closer side. " +
       "The far side is often a misclick (like 1 div sold for 25 ex), so it's ignored. Median over the hours you picked.</li>" +
       "<li><b>Hourly move</b>: how much the average price typically changes from one hour to the next.</li>" +
-      "<li><b>Opportunity</b>: room to flip × √(amount traded), shown as stars relative to the other pairs in this list.</li>" +
+      "<li><b>Opportunity</b>: room to flip × √(amount traded), shown from 0 to 100, where 100 is the best pair at this window and minimum.</li>" +
+      "<li><b>Profit at ~5 div</b>: what the order ticket's opening prices make with about 5 div, after rounding both orders to whole numbers. " +
+      "Rounding can eat all of it; then the list shows the amount from which it pays.</li>" +
       "<li>Orders use whole-number ratios, so on cheap pairs (1:1 vs 2:1) the room to flip looks bigger than it really is.</li>" +
       "<li><b>Gold</b>: every exchange order costs gold for each unit of the item you <i>want</i> (fees from poe2db). " +
       "A flip pays twice: buying the item, then buying your currency back. <b>Gold per div profit</b> is that gold for " +
@@ -112,8 +119,9 @@ const TEXT = {
   // Table columns of the pair list; k is the sort key.
   spreadCols: [
     { k: "name", label: "Pair", cls: "l", tip: "Click a row to open its order ticket." },
-    { k: "score", label: "Opportunity", tip: "Room to flip combined with how much trades. 5 stars = among the best in this list." },
+    { k: "score", label: "Opportunity", tip: "Room to flip combined with how much trades. 100 = the best pair right now." },
     { k: "edge", label: "Room to flip", tip: "How far from the average price trades happened (closer side). Roughly the margin a flip can make." },
+    { k: "profit", label: "Profit at ~5 div", tip: "What the ticket's opening prices make with a stake of about 5 div, in whole numbers." },
     { k: "vol_h", label: "Traded/h", tip: "Average amount traded per hour, valued in Divine Orbs." },
     { k: "swing", label: "Move/h", cls: "col-move", tip: "How much the price typically changes from one hour to the next." },
     { k: "depth", label: "Waiting", cls: "col-wait", tip: "Value of the orders listed on the thinner side of the book, in Divine Orbs. More = easier to fill big orders." },
@@ -147,23 +155,28 @@ const TEXT = {
     hourly: (list) => `Per hour: ${list}`,
     stepHead: (i, from, to) => `Step ${i}: ${from} for ${to}`,
     tooSmall: "The stake is too small for whole-number orders. Start with more.",
-    sum: (end, first, real, avg) => `You end with ${end} ${first}: ${real} with whole numbers (${avg} at the average prices).`,
+    tooSmallShort: "stake too small",
+    tryStake: (n, unit) => `Try ${n} ${unit}`,
+    miniTip: (avg) => `In whole numbers, for the stake set under Trade loops. ${avg} at the average prices.`,
+    sum: (end, real, avg) => `You end with ${end}: ${real} with whole numbers (${avg} at the average prices).`,
     sumGold: (g) => ` Gold for the three orders: about ${g}.`,
   },
   loopCols: [
-    { label: "Gain per loop", tip: "At the average prices of the hours you picked." },
-    { label: "Confidence", cls: "l" },
+    { label: "Your gain", tip: "What you end up with for the stake above, with every order rounded to whole numbers. Anything a step leaves over counts too." },
+    { label: "At average prices", tip: "The gain without rounding, at the average prices of the hours you picked." },
+    { label: "Confidence", cls: "l", tip: "A full dot is strong: it paid in every hour, with plenty of trading." },
     { label: "Route", cls: "l" },
     { label: "Held in", cls: "l", tip: "In how many of the hours the loop paid. Hover for the gain per hour." },
     { label: "Weakest step", tip: "Div per hour traded on the thinnest of the three steps." },
-    { label: "Gold per div looped", tip: "Exchange fees: each step pays gold per unit of the item it buys." },
+    { label: "Gold per div looped", cls: "col-looped", tip: "Exchange fees: each step pays gold per unit of the item it buys." },
     { label: "Gold per div profit" },
   ],
 
   calc: {
-    // What the amount box means: what you put in, or how many you want. The rest is worked out.
-    modes: { pay: "Put in", want: "Buy" },
-    modeTip: "Start from what you put in, or from how many you want to buy.",
+    // What the amount box means: the most you spend, or how many you want. The rest is worked out.
+    modes: { pay: "Spend up to", want: "Buy" },
+    modeTip: "Start from the most you want to spend, or from how many you want to buy.",
+    unspent: (n, unit) => `${n} ${unit} of your budget isn't needed`,
     buyAt: "Buy at",
     sellAt: "Sell at",
     priceTip: "A price like the chart's. Your two orders on the chart move as you type.",
@@ -186,7 +199,10 @@ const TEXT = {
     worth: "Worth",
     gold: "Gold fees",
     nothing: "nothing",
-    noProfit: "No profit at these prices",
+    noProfit: "No profit in whole numbers",
+    tryAmount: (n, unit) => `Try ${n} ${unit}`,
+    tryTip: "The next amount that does make a profit at these prices.",
+    moved: (was, now) => `The market moved: the average was ${was} when you set these prices, and is ${now} now.`,
     within: (g) => `${g} gold per div, within budget`,
     over: (g) => `${g} gold per div, over budget`,
     perDiv: (g) => `${g} gold per div profit`,
@@ -199,7 +215,8 @@ const TEXT = {
     log: "Log as a flip",
     priceCaption: (hi, lo) => `Price of 1 ${hi} in ${lo}, per hour`,
     legendAvg: "Average traded price",
-    legendBand: "Cheapest to most expensive trade",
+    legendBand: "Usual price range",
+    legendNow: "Latest price",
     legendBuy: "Your buy",
     legendSell: "Your sell",
     tagBuy: (v) => `you buy ${v}`,
@@ -297,7 +314,13 @@ const TEXT = {
     read: (n, check) => `Read ${n} stacks.` + (check ? ` ${check} marked amounts may be misread: check them against the game.` : " Check the amounts against the game."),
     failed: "Couldn't read that screenshot.",
     notPng: "That isn't a PNG image. Save the screenshot as PNG (JPEG blurs the numbers).",
-    empty: "No stash read yet. Drop a screenshot of the currency stash tab above.",
+    emptyTitle: "See what your currency tab is worth",
+    steps: [ // (html)
+      "Open your <b>currency stash tab</b> in the game.",
+      "Take a screenshot with the whole tab in view. On Windows: <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>, then drag around the tab.",
+      "Come back here and press <kbd>Ctrl</kbd> <kbd>V</kbd>, or drop a PNG file above.",
+    ],
+    exampleCaption: "Example: keep every slot and its number in view",
     chaosUnit: (x) => `${x} c`,
     divUnit: (x) => `${x} div`,
     noPrices: "no prices yet",
@@ -324,6 +347,7 @@ const TEXT = {
     { label: "Price (c)", tip: "One item's price in chaos, from the last hour's trades." },
     { label: "Value (c)" },
     { label: "Value (div)" },
+    { label: "Share", tip: "Part of the total value." },
   ],
   flipCols: [
     { label: "Date", cls: "l" }, { label: "Trade", cls: "l" },
@@ -358,22 +382,55 @@ async function api(path, opts) {
   return j;
 }
 
+// One way of writing numbers everywhere, like the game: 12,102.5. Browsers draw number inputs in the
+// system's own style (2,445 for 2.445 on a Dutch PC), so amounts that can have decimals are text inputs
+// (class "dec"), read with nval().
+const NUM = "en-US";
 function num(x, digits = 3) {
   if (x == null || !isFinite(x)) return "–";
   const a = Math.abs(x);
-  if (a >= 1000) return x.toLocaleString(undefined, { maximumFractionDigits: 0 });
-  if (a >= 100) return x.toLocaleString(undefined, { maximumFractionDigits: 1 });
-  if (a >= 1) return x.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  return x.toLocaleString(undefined, { maximumSignificantDigits: digits });
+  if (a >= 1000) return x.toLocaleString(NUM, { maximumFractionDigits: 0 });
+  if (a >= 100) return x.toLocaleString(NUM, { maximumFractionDigits: 1 });
+  if (a >= 1) return x.toLocaleString(NUM, { maximumFractionDigits: 2 });
+  return x.toLocaleString(NUM, { maximumSignificantDigits: digits });
 }
+// Typed number: "2.5" and "2,5" are both two and a half, "1,234.5" and "1.234,5" both 1234.5. NaN if it isn't one.
+function parseNum(text) {
+  let s = String(text).replace(/\s/g, "");
+  const c = s.lastIndexOf(","), d = s.lastIndexOf(".");
+  if (c >= 0 && d >= 0) s = c > d ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  else if (s.split(",").length > 2) s = s.replace(/,/g, "");
+  else if (s.split(".").length > 2) s = s.replace(/\./g, "");
+  else s = s.replace(",", ".");
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) ? +s : NaN;
+}
+const nval = (el) => (el.value.trim() === "" ? 0 : parseNum(el.value)); // an input's number; empty is 0
+const nbody = (el) => (el.value.trim() === "" ? "" : parseNum(el.value)); // the same for a request; empty stays empty
+const isDec = (el) => el.matches?.("input.dec");
+document.addEventListener("input", (ev) => {
+  if (!isDec(ev.target)) return;
+  const v = nval(ev.target);
+  ev.target.setCustomValidity(v >= 0 ? "" : TEXT.notNumber);
+}, true);
+document.addEventListener("change", (ev) => {
+  if (isDec(ev.target) && ev.target.value.includes(",") && nval(ev.target) >= 0) ev.target.value = nval(ev.target);
+}, true);
+// Arrow keys step the value, as in a number input.
+document.addEventListener("keydown", (ev) => {
+  if (!isDec(ev.target) || !/^Arrow(Up|Down)$/.test(ev.key)) return;
+  ev.preventDefault();
+  const step = (+ev.target.dataset.step || 1) * (ev.key === "ArrowUp" ? 1 : -1);
+  ev.target.value = Math.max(0, +((nval(ev.target) || 0) + step).toPrecision(12));
+  ev.target.dispatchEvent(new Event("input", { bubbles: true }));
+});
 // Gold amounts get large: 8,800 / 85k / 1.2M.
 function goldText(x) {
   if (x == null || !isFinite(x)) return "–";
-  if (x >= 1e6) return `${(x / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })}M`;
-  if (x >= 1e4) return `${Math.round(x / 1e3).toLocaleString()}k`;
-  return Math.round(x).toLocaleString();
+  if (x >= 1e6) return `${(x / 1e6).toLocaleString(NUM, { maximumFractionDigits: 1 })}M`;
+  if (x >= 1e4) return `${Math.round(x / 1e3).toLocaleString(NUM)}k`;
+  return Math.round(x).toLocaleString(NUM);
 }
-const r3 = (x) => x.toLocaleString(undefined, { maximumFractionDigits: 3 }); // enough to see a small change
+const r3 = (x) => x.toLocaleString(NUM, { maximumFractionDigits: 3 }); // enough to see a small change
 // A ratio as the exchange writes it, bought : paid, with the smaller side at 1 ("9 : 1", "1 : 3.5").
 const ratioText = (bought, paid) =>
   !(bought > 0 && paid > 0) ? "–" : bought >= paid ? `${r3(bought / paid)} : 1` : `1 : ${r3(paid / bought)}`;
@@ -387,19 +444,21 @@ const EPS = 1e-9;
 let ITEMS = {}; // id -> {name, icon, div, cat, gold}, merged from every response
 const itemName = (id) => ITEMS[id]?.name ?? id.split("/").pop();
 const short = (id) => SHORT[itemName(id)] ?? itemName(id);
-function itemHtml(id) {
-  const it = ITEMS[id] || {};
-  const icon = it.icon && /^https:\/\//.test(it.icon) ? `<img src="${esc(it.icon)}" alt="" loading="lazy">` : "";
-  return `<span class="item">${icon}${esc(itemName(id))}</span>`;
+function iconHtml(id) {
+  const icon = ITEMS[id]?.icon;
+  return icon && /^https:\/\//.test(icon) ? `<img src="${esc(icon)}" alt="" loading="lazy">` : "";
 }
+const itemHtml = (id) => `<span class="item">${iconHtml(id)}${esc(itemName(id))}</span>`;
 // Hub currencies as small coloured tokens (div, c, ex); anything else by name.
 const tok = (id) => `<span class="tok ${HUB_TOK[id] || "other"}" title="${esc(itemName(id))}">${esc(short(id))}</span>`;
 // "Chaos Orb in [div]": the item, and the currency it's traded against as a token.
 function pairHtml(hi, lo) {
   const hub = HUB_TOK[hi] ? hi : HUB_TOK[lo] ? lo : null;
-  if (!hub) return `<span class="pair">${esc(itemName(hi))}<span class="sep">↔</span>${esc(itemName(lo))}</span>`;
+  const icon = (id) => iconHtml(id) || `<i class="noicon"></i>`; // keeps the names in line
+  const name = (id) => `<span class="nm" title="${esc(itemName(id))}">${esc(itemName(id))}</span>`;
+  if (!hub) return `<span class="pair two">${icon(hi)}${name(hi)}<span class="sep">↔</span>${iconHtml(lo)}${name(lo)}</span>`;
   const other = hub === hi ? lo : hi;
-  return `<span class="pair">${esc(itemName(other))} <span class="in">${esc(TEXT.spreads.pairIn)}</span> ${tok(hub)}</span>`;
+  return `<span class="pair">${icon(other)}${name(other)} <span class="in">${esc(TEXT.spreads.pairIn)}</span> ${tok(hub)}</span>`;
 }
 
 function badge(level) {
@@ -407,8 +466,10 @@ function badge(level) {
   return `<span class="badge badge-${level}" title="${esc(c.tip)}"><span class="dot-ind dot-${level}" aria-hidden="true"></span>${esc(c.label)}</span>`;
 }
 
-function stars(n) {
-  return `<span class="stars" aria-label="${n} of 5 stars" title="${n} of 5">${"★".repeat(n)}<span class="muted">${"★".repeat(5 - n)}</span></span>`;
+// Opportunity score, 0–100, as a bar and a number.
+function scoreHtml(points) {
+  const n = Math.round(points);
+  return `<span class="score"><span class="meter" aria-hidden="true"><b style="width:${Math.min(100, Math.max(2, n))}%"></b></span>${n || "<1"}</span>`;
 }
 
 // Columns are plain strings or {label, k (sort key), cls, tip}.
@@ -418,7 +479,7 @@ function headerRow(tr, cols) {
       if (typeof c === "string") return `<th>${esc(c)}</th>`;
       const k = c.k ? ` data-k="${c.k}"` : "";
       const tip = c.tip ? ` title="${esc(c.tip)}"` : "";
-      return `<th${k} class="${c.cls || ""}"${tip}>${esc(c.label)}</th>`;
+      return `<th${k} class="${c.cls || ""}"${tip}>${c.k ? `<button type="button">${esc(c.label)}</button>` : esc(c.label)}</th>`;
     })
     .join("");
 }
@@ -468,14 +529,23 @@ const loaders = {};
 const TAB_HASH = { spreads: "opportunities", triangles: "loops", flips: "flips", stash: "stash" };
 const OLD_HASH = { history: "spreads" }; // the old Price history tab now lives in Opportunities
 let activeTab = "spreads";
-function showTab(name) {
+const tabFromHash = () => {
+  const h = location.hash.slice(1);
+  return Object.keys(TAB_HASH).find((k) => TAB_HASH[k] === h) || OLD_HASH[h];
+};
+function showTab(name, first = false) {
   activeTab = name;
-  if (location.hash !== `#${TAB_HASH[name]}`) history.replaceState(null, "", `#${TAB_HASH[name]}`);
+  // Each tab gets its own history entry, so Back returns to the previous one.
+  if (location.hash !== `#${TAB_HASH[name]}`) history[first ? "replaceState" : "pushState"](null, "", `#${TAB_HASH[name]}`);
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
   document.querySelectorAll(".tab").forEach((s) => (s.hidden = s.id !== `tab-${name}`));
   loaders[name]?.();
 }
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+window.addEventListener("hashchange", () => {
+  const name = tabFromHash();
+  if (name && name !== activeTab) showTab(name, true);
+});
 
 // ---------- status ----------------------------------------------------
 function agoText(seconds) {
@@ -485,6 +555,8 @@ function agoText(seconds) {
   return TEXT.status.hAgo(Math.floor(m / 60), m % 60);
 }
 
+const isOld = (seconds) => seconds > 2 * 3600; // an update or more was missed
+
 let lastHourSeen = null;
 async function loadStatus() {
   const T = TEXT.status;
@@ -492,11 +564,12 @@ async function loadStatus() {
     const s = await api("/api/status");
     const c = s.collector;
     const parts = [];
-    if (s.league) parts.push(T.league(s.league));
+    let old = false;
     if (s.last_hour) {
-      const upTo = s.last_hour + 3600;
+      const upTo = s.last_hour + 3600, next = upTo + 3600 + 300;
+      old = isOld(s.now - upTo);
       parts.push(T.upTo(timeLabel(upTo), agoText(s.now - upTo)));
-      parts.push(T.next(timeLabel(upTo + 3600 + 300)));
+      parts.push(next > s.now ? T.next(timeLabel(next)) : T.late);
       if (c.state === "syncing") parts.push(T.loading(c.message));
     } else if (c.state === "syncing") {
       parts.push(T.firstLoad(c.message));
@@ -507,7 +580,9 @@ async function loadStatus() {
     if (c.state === "icons") parts.push(T.icons);
     if (c.state === "gold") parts.push(T.gold);
     if (c.state === "error") parts.push(T.error(c.message));
-    $("#status").textContent = parts.join(" · ");
+    if (s.league) parts.push(T.league(s.league));
+    // The age comes first, so a narrow window cuts off the league instead; amber once prices are old.
+    $("#status").innerHTML = parts.map((p, i) => (i === 0 && old ? `<span class="warn">${esc(p)}</span>` : esc(p))).join(" · ");
     $("#status").title = parts.join(" · ");
     if (s.last_hour !== lastHourSeen) {
       const first = lastHourSeen === null;
@@ -527,6 +602,7 @@ setInterval(loadStatus, 15000);
 // ---------- opportunities: the pair table ----------------------------
 let spRows = [];
 const spSort = { k: "score", dir: -1 };
+const pairName = (hi, lo) => (HUB_TOK[hi] && !HUB_TOK[lo] ? `${itemName(lo)} ${itemName(hi)}` : `${itemName(hi)} ${itemName(lo)}`); // as shown
 const ASCENDING_FIRST = new Set(["name", "gold_per_div"]); // A–Z, least gold first
 
 function pairConfidence(p, windowHours) {
@@ -537,41 +613,43 @@ function pairConfidence(p, windowHours) {
 }
 
 // Gold budget in gold per div of profit, or 0 for none.
-const budget = () => (+$("#sp-budget").value || 0) * 1000;
+const budget = () => (nval($("#sp-budget")) || 0) * 1000;
 const overBudget = (p) => budget() > 0 && (p.gold_per_div == null || p.gold_per_div > budget());
 
+const MAX_ROWS = 500; // rows drawn; sorting covers every matching pair
+let spLoad = 0; // number of the latest /api/pairs request
 loaders.spreads = async () => {
+  const load = ++spLoad;
   const hours = +$("#sp-hours").value;
   markPreset();
   // The gold budget isn't sent: pairs over it stay in the list, faded.
   const q = new URLSearchParams({
-    hours, min_vol: $("#sp-minvol").value || 0, q: $("#sp-q").value, cat: $("#sp-cat").value, pay: $("#sp-pay").value,
+    hours, min_vol: nval($("#sp-minvol")) || 0, q: $("#sp-q").value, cat: $("#sp-cat").value, pay: $("#sp-pay").value,
   });
   try {
     const j = await api(`/api/pairs?${q}`);
+    if (load !== spLoad) return; // the filters changed meanwhile
     Object.assign(ITEMS, j.items);
     showCategoryCounts(j.categories || {});
-    // Stars: rank within this list (top 5% = 5 stars ... bottom 35% = 1 star).
-    const sorted = [...j.pairs].sort((a, b) => b.score - a.score);
-    const rank = new Map(sorted.map((p, i) => [p, i / Math.max(1, sorted.length)]));
-    spRows = j.pairs.map((p) => {
-      const r = rank.get(p);
-      return {
-        ...p,
-        key: `${p.a}|${p.b}`,
-        name: `${itemName(p.hi)} ${itemName(p.lo)}`,
-        level: pairConfidence(p, hours),
-        window: hours,
-        stars: r < 0.05 ? 5 : r < 0.15 ? 4 : r < 0.35 ? 3 : r < 0.65 ? 2 : 1,
-      };
-    });
+    spRows = j.pairs.map((p) => ({
+      ...p,
+      key: `${p.a}|${p.b}`,
+      name: pairName(p.hi, p.lo),
+      level: pairConfidence(p, hours),
+      window: hours,
+      points: j.best_score ? (p.score / j.best_score) * 100 : 0,
+      profit: openingTrip(p)?.profit ?? null,
+    }));
     renderSpreads();
     const cur = currentPair && spRows.find((p) => p.key === currentPair.key);
-    if (cur) showPairStats(cur);
-    else if (spRows.length) selectPair(sortedRows()[0]);
+    if (cur) {
+      showPairStats(cur);
+      loaders.pair(); // the chart and the ticket's prices follow the same data as the list
+    } else if (spRows.length) selectPair(sortedRows()[0]);
     else loaders.pair();
   } catch (e) {
-    $("#sp-list").innerHTML = `<tr><td colspan="7" class="l error">${esc(TEXT.status.error(e.message))}</td></tr>`;
+    if (load !== spLoad) return;
+    $("#sp-list").innerHTML = `<tr><td colspan="8" class="l error">${esc(TEXT.status.error(e.message))}</td></tr>`;
   }
 };
 
@@ -596,17 +674,30 @@ function sortedRows() {
   });
 }
 
+// Profit at the ticket's opening stake; when rounding eats it, the amount it starts to pay from.
+function profitCell(p) {
+  const S = TEXT.spreads;
+  if (p.profit == null) return `<span class="muted">–</span>`;
+  if (p.profit > EPS) return `<span class="pos">+${num(p.profit)} div</span>`;
+  if (p.paysFrom === undefined) {
+    const t = openingTrip(p);
+    const a = amountThatPays(t.info, "pay", t.buy, t.sell, t.amount);
+    p.paysFrom = a ? S.paysFrom(num(a), short(t.info.paid)) : S.paysNever;
+  }
+  return `<span class="muted" title="${esc(S.noProfitTip)}">${esc(p.paysFrom)}</span>`;
+}
+
 function renderSpreads() {
   document.querySelectorAll("#sp-table th[data-k]").forEach((th) => {
     if (th.dataset.k === spSort.k) th.setAttribute("aria-sort", spSort.dir > 0 ? "ascending" : "descending");
     else th.removeAttribute("aria-sort");
   });
-  const rows = sortedRows();
+  const all = sortedRows(), rows = all.slice(0, MAX_ROWS);
   const list = $("#sp-list");
   const B = budget();
-  $("#sp-count").textContent = TEXT.spreads.count(rows.length, B ? rows.filter((p) => !overBudget(p)).length : null);
+  $("#sp-count").textContent = TEXT.spreads.count(num(all.length), B ? num(all.filter((p) => !overBudget(p)).length) : null, all.length > rows.length ? rows.length : null);
   if (!rows.length) {
-    list.innerHTML = `<tr><td colspan="7" class="l muted">${esc(TEXT.spreads.empty)}</td></tr>`;
+    list.innerHTML = `<tr><td colspan="8" class="l muted">${esc(TEXT.spreads.empty)}</td></tr>`;
     return;
   }
   const vMax = Math.max(...rows.map((p) => p.vol_h || 0)) || 1;
@@ -616,8 +707,9 @@ function renderSpreads() {
       const bar = Math.max(2, Math.round(Math.sqrt((p.vol_h || 0) / vMax) * 32));
       return `<tr data-i="${i}" aria-selected="${cur}" class="${overBudget(p) ? "over" : ""}" title="${esc(TEXT.confidence[p.level].label)}">
         <td class="l"><span class="dot-ind dot-${p.level}" aria-hidden="true"></span> ${pairHtml(p.hi, p.lo)}</td>
-        <td>${stars(p.stars)}</td>
+        <td>${scoreHtml(p.points)}</td>
         <td>${pct(p.edge)}</td>
+        <td>${profitCell(p)}</td>
         <td><span class="vbar" style="width:${bar}px"></span>${num(p.vol_h)} div</td>
         <td class="col-move">${pct(p.swing)}</td>
         <td class="col-wait">${num(p.depth)} div</td>
@@ -696,7 +788,7 @@ function showPairStats(p) {
     fact("swing", pct(p.swing)) +
     fact("vol_h", `${num(p.vol_h)} div`) +
     fact("depth", `${num(p.depth)} div`) +
-    fact("score", stars(p.stars)) +
+    fact("score", scoreHtml(p.points)) +
     fact("trend", `<span class="${cls(p.trend)}">${signed(p.trend, (x) => pct(x))}</span>`) +
     fact("gold_rt", `<span class="gold">${goldText(p.gold_rt)}</span>`, F.goldRtTip) +
     fact("gold_per_div", `<span class="gold">${goldText(p.gold_per_div)}</span>`);
@@ -737,18 +829,23 @@ function defaultStake(id) {
 
 // Buy and sell start half the room to flip either side of the last hour's average, on the side
 // that's good for you: buying the cheap side (lo) you want more lo per hi, selling it back fewer.
+function marketPrices(avg, edge, payHi) {
+  const half = 1 + Math.min(0.5, Math.max(0.002, (edge ?? 0.02) / 2));
+  return (payHi ? [avg * half, avg / half] : [avg / half, avg * half]).map((v) => +v.toPrecision(4));
+}
 function setMarketRatio() {
   const c = $("#pd-calc");
-  const a = pairInfo?.avg;
-  if (!a) {
-    c.buy.value = c.sell.value = "";
-    return calcRatio();
-  }
-  const half = 1 + Math.min(0.5, Math.max(0.002, (currentPair?.edge ?? 0.02) / 2));
-  const [buy, sell] = pairInfo.paid === pairInfo.hi ? [a * half, a / half] : [a / half, a * half];
-  c.buy.value = +buy.toPrecision(4);
-  c.sell.value = +sell.toPrecision(4);
+  if (pairInfo) pairInfo.own = false;
+  if (!pairInfo?.avg) c.buy.value = c.sell.value = "";
+  else [c.buy.value, c.sell.value] = marketPrices(pairInfo.avg, currentPair?.edge, pairInfo.paid === pairInfo.hi);
   calcRatio();
+}
+
+// Prices you typed yourself stay when a new hour comes in; say so when the market has moved since.
+function showMoved() {
+  const el = $("#pd-calc-moved"), p = pairInfo;
+  el.hidden = !(p?.own && p.avg && p.ownAvg && Math.abs(p.avg / p.ownAvg - 1) > 0.0005);
+  if (!el.hidden) el.textContent = TEXT.calc.moved(num(p.ownAvg), num(p.avg));
 }
 
 function showQuickDirection() {
@@ -780,28 +877,56 @@ function calcModeLabels() {
 //   leg 2: I want m (paid)    / I have s (bought), s <= q; what's left of q you keep.
 function roundTrip() {
   const c = $("#pd-calc");
-  const { paid, bought, hi } = pairInfo;
-  const buy = +c.buy.value, sell = +c.sell.value, amount = Math.floor(+c.amount.value + EPS);
+  return trip(pairInfo, c.mode.value, nval(c.buy), nval(c.sell), +c.amount.value);
+}
+function trip({ paid, bought, hi }, mode, buy, sell, amount) {
+  amount = Math.floor(amount + EPS);
   if (!(buy > 0 && sell > 0 && amount > 0)) return null;
   const r1 = paid === hi ? buy : 1 / buy;   // bought per paid, leg 1
   const r2 = paid === hi ? 1 / sell : sell; // paid per bought, leg 2
   let n, q;
-  if (c.mode.value === "want") {
+  if (mode === "want") {
     // Round what you pay up, so the order is at least as good for sellers as the price asked.
     q = amount;
     n = Math.max(1, Math.ceil(q / r1 - EPS));
   } else {
-    n = amount;
-    q = Math.floor(n * r1 + EPS);
+    // The amount is a budget: pay only what the whole items cost at the price asked, and keep the rest.
+    q = Math.floor(amount * r1 + EPS);
+    n = q > 0 ? Math.min(amount, Math.max(1, Math.ceil(q / r1 - EPS))) : amount;
   }
   const m = q > 0 ? Math.floor(q * r2 + EPS) : 0;
   const s = m > 0 ? Math.min(q, Math.ceil(m / r2 - EPS)) : 0;
   const keep = q - s;
   const vp = ITEMS[paid]?.div, vb = ITEMS[bought]?.div;
-  const profitDiv = vp != null && vb != null ? (m - n) * vp + keep * vb : null;
+  // What you keep counts for no more than this pair would pay for it: in thin pairs an item's general
+  // value can be far above that.
+  const profitDiv = vp != null && vb != null ? (m - n) * vp + keep * Math.min(vb, r2 * vp) : null;
   const gp = ITEMS[paid]?.gold, gb = ITEMS[bought]?.gold;
   const gold = gp != null && gb != null ? gb * q + gp * m : null;
-  return { n, q, m, s, keep, profitDiv, gold };
+  return { n, q, m, s, keep, profitDiv, gold, unspent: mode === "want" ? 0 : amount - n };
+}
+
+// The smallest amount above `from` (up to 20 times it) whose round trip still makes a profit in whole numbers, or null.
+function amountThatPays(info, mode, buy, sell, from) {
+  from = Math.max(1, Math.floor(from));
+  const to = Math.max(50, from * 20), step = Math.max(1, Math.floor((to - from) / 2000));
+  for (let a = from + 1; a <= to; a += step) {
+    const t = trip(info, mode, buy, sell, a);
+    if (!t) return null;
+    if (t.m >= 1 && t.profitDiv > EPS) return a;
+  }
+  return null;
+}
+
+// The ticket a pair opens with, worked out for the list: its profit in div at the default stake.
+function openingTrip(p) {
+  const info = { ...defaultPaid(p.hi, p.lo), hi: p.hi };
+  if (!p.recent) return null;
+  const [buy, sell] = marketPrices(p.recent, p.edge, info.paid === info.hi);
+  const amount = defaultStake(info.paid);
+  const t = trip(info, "pay", buy, sell, amount);
+  if (!t || t.profitDiv == null) return null;
+  return { info, buy, sell, amount, profit: t.m >= 1 ? t.profitDiv : 0 };
 }
 
 function calcRatio() {
@@ -809,15 +934,23 @@ function calcRatio() {
   if (!pairInfo) return (out.innerHTML = "");
   const t = roundTrip();
   drawOrders();
+  showMoved();
   if (!t) return (out.innerHTML = "");
   const { paid, bought } = pairInfo;
-  if (t.q < 1) return (out.innerHTML = `<p class="legs-note">${esc(C.zero(short(bought)))}</p>`);
-  const leg = (i, kind, head, ratio, boxes) =>
+  // No profit at this amount: offer the next one that has it.
+  const tryButton = () => {
+    const c = $("#pd-calc"), mode = c.mode.value;
+    const a = amountThatPays(pairInfo, mode, nval(c.buy), nval(c.sell), +c.amount.value);
+    return a ? ` <button type="button" class="btn small" data-try="${a}" title="${esc(C.tryTip)}">${esc(C.tryAmount(num(a), short(mode === "want" ? bought : paid)))}</button>` : "";
+  };
+  if (t.q < 1) return (out.innerHTML = `<p class="legs-note">${esc(C.zero(short(bought)))}${tryButton()}</p>`);
+  const leg = (i, kind, head, ratio, boxes, note = "") =>
     `<div class="leg ${kind}"><span class="n">${i}</span><div><div class="leg-top"><span class="side">${esc(head)}</span>` +
-    `<span>${esc(C.orderAt(ratio))}</span></div>${boxes}</div></div>`;
-  let html = leg(1, "buy", C.buy(itemName(bought)), ratioText(t.q, t.n), tradeBoxes(t.q, bought, t.n, paid));
+    `<span>${esc(C.orderAt(ratio))}</span></div>${boxes}${note && `<div class="muted small">${esc(note)}</div>`}</div></div>`;
+  let html = leg(1, "buy", C.buy(itemName(bought)), ratioText(t.q, t.n), tradeBoxes(t.q, bought, t.n, paid),
+    t.unspent ? C.unspent(num(t.unspent), short(paid)) : "");
   if (t.m < 1) {
-    html += `<p class="legs-note">${esc(C.zeroSell(short(paid)))}</p>`;
+    html += `<p class="legs-note">${esc(C.zeroSell(short(paid)))}${tryButton()}</p>`;
   } else {
     html += leg(2, "sell", C.sell(itemName(paid)), ratioText(t.m, t.s), tradeBoxes(t.m, paid, t.s, bought));
     const kept = [];
@@ -826,7 +959,7 @@ function calcRatio() {
     const B = budget();
     const perDiv = t.profitDiv > 0 && t.gold != null ? t.gold / t.profitDiv : null;
     let verdict;
-    if (t.profitDiv != null && t.profitDiv <= 0) verdict = `<span class="verdict neg">${esc(C.noProfit)}</span>`;
+    if (t.profitDiv != null && t.profitDiv <= 0) verdict = `<span class="verdict neg">${esc(C.noProfit)}</span>${tryButton()}`;
     else if (perDiv == null) verdict = `<span class="verdict muted">${esc(C.goldUnknown)}</span>`;
     else if (B && perDiv > B) verdict = `<span class="verdict neg">${esc(C.over(goldText(perDiv)))}</span>`;
     else verdict = `<span class="verdict pos">${esc(B ? C.within(goldText(perDiv)) : C.perDiv(goldText(perDiv)))}</span>`;
@@ -857,7 +990,7 @@ function fillLogForm(spent, qty) {
 function tradeBoxes(wantN, wantId, haveN, haveId) {
   const C = TEXT.calc;
   const row = (label, n, id) =>
-    `<span class="lab">${esc(label)}</span><span class="val">${num(n)}<span class="item">${esc(itemName(id))}</span></span>` +
+    `<span class="lab">${esc(label)}</span><span class="val">${num(n)}${itemHtml(id)}</span>` +
     `<button type="button" class="copy" data-copy="${n}" title="${esc(C.copyTip(n))}">${esc(C.copy)}</button>`;
   return `<div class="boxes">${row(C.want, wantN, wantId)}${row(C.have, haveN, haveId)}</div>`;
 }
@@ -889,7 +1022,15 @@ async function copyText(button) {
 }
 $("#pd-calc").addEventListener("input", (ev) => {
   if (ev.target.name === "mode") calcModeLabels();
+  if (pairInfo && /^(buy|sell)$/.test(ev.target.name)) Object.assign(pairInfo, { own: true, ownAvg: pairInfo.avg });
   calcRatio();
+});
+$("#pd-calc").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-try]");
+  if (!b) return;
+  $("#pd-calc").amount.value = b.dataset.try;
+  calcRatio();
+  $("#pd-calc").amount.focus();
 });
 $("#pd-calc").addEventListener("submit", (ev) => ev.preventDefault());
 $("#pd-calc-swap").addEventListener("click", () => $("#pd-swap").click());
@@ -920,6 +1061,7 @@ loaders.pair = async () => {
   $("#pd-legend").innerHTML =
     `<span><span class="sw" style="background:var(--series-1)"></span>${esc(P.legendAvg)}</span>` +
     `<span><span class="sw" style="background:var(--series-1-band)"></span>${esc(P.legendBand)}</span>` +
+    `<span><span class="sw now"></span>${esc(P.legendNow)}</span>` +
     `<span><span class="sw dash"></span>${esc(P.legendBuy)}</span>` +
     `<span><span class="sw dash sell"></span>${esc(P.legendSell)}</span>`;
   if (fresh) {
@@ -930,7 +1072,8 @@ loaders.pair = async () => {
   }
   showQuickDirection();
   drawPair(j.history, short(j.lo));
-  if (fresh) setMarketRatio();
+  // New prices reach the ticket too, unless you typed your own.
+  if (fresh || !pairInfo.own) setMarketRatio();
   else calcRatio();
   $("#pd-table tbody").innerHTML = [...j.history]
     .reverse()
@@ -956,7 +1099,7 @@ async function showPairLoops(a, b) {
         ? mine
             .map((t) => {
               const chain = [...t.cycle, t.cycle[0]].map((id) => esc(short(id))).join(" → ");
-              return `<div class="mini-loop"><span>${chain} <span class="muted small">${esc(L.seen(t.held, t.hours))}</span></span><span class="gain">${esc(signed(t.gap, (x) => pct(x)))}</span></div>`;
+              return `<div class="mini-loop"><span>${chain} <span class="muted small">${esc(L.seen(t.held, t.hours))}</span></span><span title="${esc(L.miniTip(signed(t.gap, (x) => pct(x))))}">${loopGain(loopRun(t, loopStart(t)))}</span></div>`;
             })
             .join("")
         : `<p class="muted small">${esc(TEXT.pair.noLoops)}</p>`) +
@@ -989,7 +1132,7 @@ $("#pd-form").addEventListener("submit", async (ev) => {
   try {
     await api("/api/flips", {
       method: "POST",
-      body: JSON.stringify({ base: pairInfo.paid, target: pairInfo.bought, spent: f.spent.value, qty: f.qty.value }),
+      body: JSON.stringify({ base: pairInfo.paid, target: pairInfo.bought, spent: nbody(f.spent), qty: nbody(f.qty) }),
     });
     msg.textContent = TEXT.pair.saved;
     msg.classList.add("pos");
@@ -1013,8 +1156,8 @@ const loopKey = (t) => t.cycle.join("|");
 loaders.triangles = async () => {
   const L = TEXT.loops;
   const q = new URLSearchParams({
-    hours: $("#tr-hours").value, min_vol: $("#tr-minvol").value || 0,
-    min_gap: $("#tr-mingap").value || 0, max_gap: $("#tr-maxgap").value || 50,
+    hours: $("#tr-hours").value, min_vol: nval($("#tr-minvol")) || 0,
+    min_gap: nval($("#tr-mingap")) || 0, max_gap: nval($("#tr-maxgap")) || 50,
   });
   const list = $("#tr-list");
   try {
@@ -1023,13 +1166,13 @@ loaders.triangles = async () => {
     trList = j.triangles;
     $("#tr-count").textContent = trList.length ? L.count(trList.length) : "";
     if (!trList.length) {
-      list.innerHTML = `<tr><td colspan="7" class="l muted">${esc(L.empty)}</td></tr>`;
+      list.innerHTML = `<tr><td colspan="8" class="l muted">${esc(L.empty)}</td></tr>`;
       return;
     }
     if (!trList.some((t) => loopKey(t) === trOpen)) trOpen = loopKey(trList[0]);
     renderLoops();
   } catch (e) {
-    list.innerHTML = `<tr><td colspan="7" class="l error">${esc(TEXT.status.error(e.message))}</td></tr>`;
+    list.innerHTML = `<tr><td colspan="8" class="l error">${esc(TEXT.status.error(e.message))}</td></tr>`;
   }
 };
 
@@ -1039,19 +1182,20 @@ function renderLoops() {
   list.innerHTML = trList
     .map((t, i) => {
       const key = loopKey(t);
-      const route = [...t.cycle, t.cycle[0]].map((id) => (HUB_TOK[id] ? tok(id) : `<span>${esc(itemName(id))}</span>`)).join("<i>→</i>");
+      const route = [...t.cycle, t.cycle[0]].map((id) => (HUB_TOK[id] ? tok(id) : itemHtml(id))).join("<i>→</i>");
       const pips = Array.from({ length: t.hours }, (_, h) => `<b class="${h < t.held ? "on" : ""}"></b>`).join("");
       const perHour = t.hour_gaps.map((g) => signed(g, (x) => pct(x))).join(", ");
       const open = key === trOpen;
       return `<tr class="loop-row" data-i="${i}" aria-expanded="${open}" tabindex="0">
-          <td class="pos">${esc(signed(t.gap, (x) => pct(x)))}</td>
-          <td class="l">${badge(loopConfidence(t))}</td>
+          <td>${loopGain(loopRun(t, loopStart(t)))}</td>
+          <td class="muted">${esc(signed(t.gap, (x) => pct(x)))}</td>
+          <td class="l">${loopDot(loopConfidence(t))}</td>
           <td class="l"><span class="route">${route}</span></td>
-          <td class="l" title="${esc(L.hourly(perHour))}"><span class="pips">${pips}</span>${esc(L.seen(t.held, t.hours))}</td>
+          <td class="l" title="${esc(L.hourly(perHour))}"><span class="pips" aria-hidden="true">${pips}</span><span class="${t.held === t.hours ? "sr-only" : "muted small"}">${esc(L.seen(t.held, t.hours))}</span></td>
           <td>${num(t.min_vol_h)} div/h</td>
-          <td class="gold">${goldText(t.gold_rt)}</td>
+          <td class="gold col-looped">${goldText(t.gold_rt)}</td>
           <td class="gold">${goldText(t.gold_per_div)}</td>
-        </tr>` + (open ? `<tr class="loop-detail"><td colspan="7">${loopSteps(t)}</td></tr>` : "");
+        </tr>` + (open ? `<tr class="loop-detail"><td colspan="8">${loopSteps(t)}</td></tr>` : "");
     })
     .join("");
   list.querySelectorAll(".loop-row").forEach((tr) => {
@@ -1071,29 +1215,70 @@ function renderLoops() {
   bindCopy(list);
 }
 
-// The three orders for the stake, each rounded down to whole items like the exchange does.
-function loopSteps(t) {
-  const L = TEXT.loops;
-  const first = t.cycle[0];
-  const stakeDiv = +$("#tr-stake").value || 0;
-  const v0 = ITEMS[first]?.div;
-  const start = v0 ? Math.max(1, Math.round(stakeDiv / v0)) : Math.max(1, Math.round(stakeDiv));
-  let have = start, gold = 0, goldKnown = true;
-  const steps = [];
+// The stake (in div) as a whole number of the loop's first currency.
+function loopStart(t) {
+  const stake = nval($("#tr-stake")) || 0;
+  return Math.max(1, Math.round(stake / (ITEMS[t.cycle[0]]?.div || 1)));
+}
+// The three orders from `start`, in whole numbers; null if one comes to 0. Each order pays only what its items
+// cost at the average price. What that leaves of a step is kept, and counts for what the loop would pay for it
+// or its general value, whichever is lower.
+function loopRun(t, start) {
+  let have = start, gold = 0, leftDiv = 0;
+  const steps = [], left = [];
   for (const [i, leg] of t.legs.entries()) {
     const want = Math.floor(have * leg.rate + EPS);
-    if (want < 1) return `<p class="loop-sum">${esc(L.tooSmall)}</p>`;
-    steps.push(`<div class="step"><div class="h">${esc(L.stepHead(i + 1, short(leg.from), short(leg.to)))} · ${esc(ratioText(want, have))}</div>${tradeBoxes(want, leg.to, have, leg.from)}</div>`);
+    if (want < 1) return null;
+    const pay = Math.min(have, Math.max(1, Math.ceil(want / leg.rate - EPS)));
+    if (i > 0 && have > pay) {
+      left.push({ id: leg.from, n: have - pay });
+      leftDiv += (have - pay) * Math.min(ITEMS[leg.from]?.div || 0, leg.rate * (ITEMS[leg.to]?.div || 0));
+    }
+    steps.push({ leg, want, have: pay });
     const g = ITEMS[leg.to]?.gold;
-    if (g == null) goldKnown = false;
-    else gold += g * want;
+    gold = g == null || gold == null ? null : gold + g * want;
     have = want;
   }
-  const real = have / start - 1;
-  return `<div class="steps">${steps.join("")}</div>` +
-    `<p class="loop-sum">${esc(L.sum(num(have), short(first), signed(real, (x) => pct(x)), signed(t.gap, (x) => pct(x))))}` +
-    `${goldKnown ? esc(L.sumGold(goldText(gold))) : ""}</p>`;
+  const v0 = ITEMS[t.cycle[0]]?.div;
+  return { steps, left, end: have, gold, real: (have + (v0 ? leftDiv / v0 : 0)) / steps[0].have - 1 };
 }
+function loopGain(run) {
+  const x = run?.real;
+  return run ? `<span class="${x > EPS ? "pos" : x < -EPS ? "neg" : "muted"}">${esc(signed(x, (v) => pct(v)))}</span>` : `<span class="muted">${esc(TEXT.loops.tooSmallShort)}</span>`;
+}
+// Most rows are strong, so only the others spell out their label.
+function loopDot(level) {
+  const c = TEXT.confidence[level];
+  return level === "strong"
+    ? `<span class="badge" title="${esc(`${c.label}. ${c.tip}`)}"><span class="dot-ind dot-strong" aria-hidden="true"></span><span class="sr-only">${esc(c.label)}</span></span>`
+    : badge(level);
+}
+
+function loopSteps(t) {
+  const L = TEXT.loops;
+  const first = t.cycle[0], start = loopStart(t), run = loopRun(t, start);
+  // No gain in whole numbers: offer the next stake that has one.
+  let more = "";
+  if (!run || run.real <= EPS) {
+    const to = Math.max(50, start * 20), step = Math.max(1, Math.floor((to - start) / 2000));
+    let n = start + 1;
+    while (n <= to && !(loopRun(t, n)?.real > EPS)) n += step;
+    const v = ITEMS[first]?.div || 1;
+    if (n <= to) more = ` <button type="button" class="btn small" data-stake="${+(n * v).toPrecision(6)}">${esc(L.tryStake(num(n), short(first)))}</button>`;
+  }
+  if (!run) return `<p class="loop-sum">${esc(L.tooSmall)}${more}</p>`;
+  const steps = run.steps.map(({ leg, want, have }, i) =>
+    `<div class="step"><div class="h">${esc(L.stepHead(i + 1, short(leg.from), short(leg.to)))} · ${esc(ratioText(want, have))}</div>${tradeBoxes(want, leg.to, have, leg.from)}</div>`);
+  return `<div class="steps">${steps.join("")}</div>` +
+    `<p class="loop-sum">${esc(L.sum([`${num(run.end)} ${short(first)}`, ...run.left.map((x) => `${num(x.n)} ${short(x.id)}`)].join(" + "), signed(run.real, (x) => pct(x)), signed(t.gap, (x) => pct(x))))}` +
+    `${run.gold == null ? "" : esc(L.sumGold(goldText(run.gold)))}${more}</p>`;
+}
+$("#tr-list").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-stake]");
+  if (!b) return;
+  $("#tr-stake").value = b.dataset.stake;
+  renderLoops();
+});
 
 let trTimer;
 ["#tr-hours", "#tr-minvol", "#tr-mingap", "#tr-maxgap"].forEach((s) =>
@@ -1129,12 +1314,18 @@ function drawPair(hist, unit) {
     svgP.innerHTML = svgV.innerHTML = `<text x="${W / 2}" y="40" text-anchor="middle">${esc(P.none)}</text>`;
     return;
   }
-  // Clip the band near the median so one misclick trade doesn't flatten the chart.
+  // The band reaches as far from the average as the closer extreme of each hour, the same measure as room to
+  // flip: the far one is often a misclick and would fill the whole chart. The tooltip has the real extremes.
+  hist = hist.map((h) => {
+    if (!h.avg || !h.lo || !h.hi) return { ...h, near: null };
+    return { ...h, near: 1 + Math.max(0, Math.min(h.avg / h.lo, h.hi / h.avg) - 1) };
+  });
+  const bandLo = (h) => (h.near ? h.avg / h.near : null), bandHi = (h) => (h.near ? h.avg * h.near : null);
   const avgs = hist.map((h) => h.avg).filter(Boolean).sort((a, b) => a - b);
   const med = avgs[Math.floor(avgs.length / 2)];
   const clampLo = med / 1.5, clampHi = med * 1.5;
   const clip = (v) => (v == null ? null : Math.min(clampHi, Math.max(clampLo, v)));
-  const vals = hist.flatMap((h) => [h.avg, clip(h.lo), clip(h.hi)]).filter((v) => v != null);
+  const vals = hist.flatMap((h) => [h.avg, clip(bandLo(h)), clip(bandHi(h))]).filter((v) => v != null);
   let yMin = Math.min(...vals), yMax = Math.max(...vals);
   const pad = (yMax - yMin) * 0.08 || yMax * 0.05;
   yMin -= pad; yMax += pad;
@@ -1149,12 +1340,14 @@ function drawPair(hist, unit) {
   let g = yt.map((v) => `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v)}</text>`).join("");
   g += xTicks.map((h) => `<text x="${x(h.hour)}" y="${HP - 5}" text-anchor="middle">${hourLabel(h.hour)}</text>`).join("");
 
-  const bandPts = hist.filter((h) => h.lo && h.hi);
+  const bandPts = hist.filter((h) => h.near);
   const band = bandPts.length
-    ? `<path class="band" d="M${bandPts.map((h) => `${x(h.hour)},${y(clip(h.hi))}`).join("L")}L${[...bandPts].reverse().map((h) => `${x(h.hour)},${y(clip(h.lo))}`).join("L")}Z"/>`
+    ? `<path class="band" d="M${bandPts.map((h) => `${x(h.hour)},${y(clip(bandHi(h)))}`).join("L")}L${[...bandPts].reverse().map((h) => `${x(h.hour)},${y(clip(bandLo(h)))}`).join("L")}Z"/>`
     : "";
   const line = `<path class="line" d="M${hist.filter((h) => h.avg).map((h) => `${x(h.hour)},${y(h.avg)}`).join("L")}"/>`;
-  svgP.innerHTML = g + band + line + `<g class="orders"></g><g class="hover"></g><rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${HP}" fill="transparent"/>`;
+  const last = hist.filter((h) => h.avg).at(-1);
+  const now = last ? `<circle class="dot now" r="4" cx="${x(last.hour)}" cy="${y(last.avg)}"/>` : "";
+  svgP.innerHTML = g + band + line + now + `<g class="orders"></g><g class="hover"></g><rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${HP}" fill="transparent"/>`;
   chartY = { yMin, yMax, W, HP, m };
 
   // Volume bars: separate chart, same x scale (no dual axis).
@@ -1210,7 +1403,7 @@ function drawOrders() {
   if (!g || !chartY) return;
   const { yMin, yMax, W, HP, m } = chartY;
   const c = $("#pd-calc"), P = TEXT.pair;
-  const lines = [["buy", +c.buy.value, P.tagBuy], ["sell", +c.sell.value, P.tagSell]].filter(([, v]) => v > 0);
+  const lines = [["buy", nval(c.buy), P.tagBuy], ["sell", nval(c.sell), P.tagSell]].filter(([, v]) => v > 0);
   // Keep the two tags from covering each other.
   const ys = lines.map(([, v]) => m.t + (1 - (Math.min(yMax, Math.max(yMin, v)) - yMin) / (yMax - yMin)) * (HP - m.t - m.b));
   if (ys.length === 2 && Math.abs(ys[0] - ys[1]) < 16) {
@@ -1364,14 +1557,14 @@ function openSellRow(button, f) {
   tr.innerHTML = `<td colspan="9"><form class="sell-form" autocomplete="off">
       <div class="sellin">
         <span>${esc(F.sellLabel)}</span>
-        <input name="qty" type="number" step="any" min="0" max="${f.left}" value="${f.left}" required title="${esc(F.sellQtyTip)}">
+        <input name="qty" type="text" class="dec" inputmode="decimal" value="${f.left}" required title="${esc(F.sellQtyTip)}">
         <span>${esc(F.sellOf(num(f.left), short(f.target)))}</span>
         <span>${esc(F.sellFor)}</span>
-        <input name="received" type="number" step="any" min="0" required title="${esc(F.sellGotTip)}">
+        <input name="received" type="text" class="dec" inputmode="decimal" required title="${esc(F.sellGotTip)}">
         <span>${esc(short(f.base))}</span>
         <span title="${esc(F.sellRatioTip)}">${esc(F.sellRatio)}</span>
-        <span><input name="rh" type="number" step="any" min="0" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.target))} given"> ${esc(short(f.target))}</span>
-        <span>: <input name="rw" type="number" step="any" min="0" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.base))} wanted"> ${esc(short(f.base))}</span>
+        <span><input name="rh" type="text" class="dec" inputmode="decimal" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.target))} given"> ${esc(short(f.target))}</span>
+        <span>: <input name="rw" type="text" class="dec" inputmode="decimal" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.base))} wanted"> ${esc(short(f.base))}</span>
         <div class="acts">
           <button type="submit" class="btn primary">${esc(F.sellSave)}</button>
           <button type="button" class="btn" data-cancel>${esc(F.cancel)}</button>
@@ -1393,7 +1586,7 @@ function openSellRow(button, f) {
   form.received.addEventListener("input", () => (ownReceived = form.received.value !== ""));
   const calc = () => {
     const out = $(".sell-calc .calc-out", tr);
-    const have = Math.floor(+form.qty.value + EPS), rw = +form.rw.value, rh = +form.rh.value;
+    const have = Math.floor(nval(form.qty) + EPS), rw = nval(form.rw), rh = nval(form.rh);
     if (!(have > 0 && rw > 0 && rh > 0)) return (out.innerHTML = "");
     const want = Math.floor((have * rw) / rh + EPS); // whole currency, rounded down
     if (want < 1) return (out.innerHTML = `<span class="muted">${esc(F.sellNone(short(f.target)))}</span>`);
@@ -1408,7 +1601,7 @@ function openSellRow(button, f) {
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     try {
-      await api(`/api/flips/${f.id}/sell`, { method: "POST", body: JSON.stringify({ qty: form.qty.value, received: form.received.value }) });
+      await api(`/api/flips/${f.id}/sell`, { method: "POST", body: JSON.stringify({ qty: nbody(form.qty), received: nbody(form.received) }) });
       loaders.flips();
     } catch (e) {
       $(".error", tr).textContent = e.message;
@@ -1430,17 +1623,17 @@ function openSplitRow(button, f) {
   tr.innerHTML = `<td colspan="9"><form class="sell-form" autocomplete="off">
       <div class="sellin">
         <span>${esc(F.splitFilled)}</span>
-        <input name="qty" type="number" step="any" min="${f.sold_qty || 0}" max="${f.qty}" value="${filled0}" required title="${esc(F.splitQtyTip)}">
+        <input name="qty" type="text" class="dec" inputmode="decimal" value="${filled0}" required title="${esc(F.splitQtyTip)}">
         <span>${esc(F.sellOf(num(f.qty), short(f.target)))}</span>
         <span>${esc(F.sellFor)}</span>
-        <input name="spent" type="number" step="any" min="0" required title="${esc(F.splitSpentTip)}">
+        <input name="spent" type="text" class="dec" inputmode="decimal" required title="${esc(F.splitSpentTip)}">
         <span>${esc(short(f.base))}</span>
         <span title="${esc(F.splitRatioTip)}">${esc(F.splitRatio)}</span>
-        <span><input name="rh" type="number" step="any" min="0" title="${esc(F.splitRatioTip)}" aria-label="ratio: ${esc(itemName(f.target))} bought"> ${esc(short(f.target))}</span>
-        <span>: <input name="rw" type="number" step="any" min="0" title="${esc(F.splitRatioTip)}" aria-label="ratio: ${esc(itemName(f.base))} paid"> ${esc(short(f.base))}</span>
+        <span><input name="rh" type="text" class="dec" inputmode="decimal" title="${esc(F.splitRatioTip)}" aria-label="ratio: ${esc(itemName(f.target))} bought"> ${esc(short(f.target))}</span>
+        <span>: <input name="rw" type="text" class="dec" inputmode="decimal" title="${esc(F.splitRatioTip)}" aria-label="ratio: ${esc(itemName(f.base))} paid"> ${esc(short(f.base))}</span>
         <span>${esc(F.splitRest)}</span>
         <span class="rest-qty"></span>
-        <span><input name="rest_spent" type="number" step="any" min="0" required title="${esc(F.splitRestTip)}"> ${esc(short(f.base))}</span>
+        <span><input name="rest_spent" type="text" class="dec" inputmode="decimal" required title="${esc(F.splitRestTip)}"> ${esc(short(f.base))}</span>
         <div class="acts">
           <button type="submit" class="btn primary">${esc(F.splitSave)}</button>
           <button type="button" class="btn" data-cancel>${esc(F.cancel)}</button>
@@ -1458,13 +1651,13 @@ function openSplitRow(button, f) {
   for (const k of Object.keys(typed)) form[k].addEventListener("input", () => (typed[k] = form[k].value !== ""));
   const calc = () => {
     const out = $(".sell-calc .calc-out", tr);
-    const filled = +form.qty.value, rw = +form.rw.value, rh = +form.rh.value;
+    const filled = nval(form.qty), rw = nval(form.rw), rh = nval(form.rh);
     const rest = f.qty - filled;
     $(".rest-qty", tr).textContent = rest > 0 ? `${num(rest)} ${short(f.target)} ${F.sellFor}` : "–";
     if (!typed.spent) form.spent.value = filled > 0 ? whole(filled * own) : "";
     if (!(filled > 0 && rest > 0)) return (out.innerHTML = "");
     if (!typed.rest_spent && rw > 0 && rh > 0) form.rest_spent.value = whole((rest * rw) / rh);
-    const restSpent = +form.rest_spent.value;
+    const restSpent = nval(form.rest_spent);
     // The new buy order: I want the rest of the item, I have the currency for it.
     out.innerHTML = restSpent > 0
       ? `<p class="muted">${esc(F.splitOrder(ratioText(rest, restSpent)))}</p>${tradeBoxes(rest, f.target, restSpent, f.base)}`
@@ -1479,10 +1672,10 @@ function openSplitRow(button, f) {
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     try {
-      const rest = f.qty - +form.qty.value;
+      const rest = f.qty - nval(form.qty);
       await api(`/api/flips/${f.id}/split`, {
         method: "POST",
-        body: JSON.stringify({ qty: form.qty.value, spent: form.spent.value, rest_qty: rest, rest_spent: form.rest_spent.value }),
+        body: JSON.stringify({ qty: nbody(form.qty), spent: nbody(form.spent), rest_qty: rest, rest_spent: nbody(form.rest_spent) }),
       });
       loaders.flips();
     } catch (e) {
@@ -1513,7 +1706,7 @@ $("#fl-form").addEventListener("submit", async (ev) => {
   try {
     await api("/api/flips", {
       method: "POST",
-      body: JSON.stringify({ base, target, spent: f.spent.value, qty: f.qty.value, received: f.received.value, note: f.note.value }),
+      body: JSON.stringify({ base, target, spent: nbody(f.spent), qty: nbody(f.qty), received: nbody(f.received), note: f.note.value }),
     });
     f.reset();
     loaders.flips();
@@ -1539,7 +1732,7 @@ document.addEventListener("keydown", (ev) => {
     ev.preventDefault();
     $("#sp-q").focus();
   } else if (/^(j|k|ArrowDown|ArrowUp)$/i.test(ev.key)) {
-    const rows = sortedRows();
+    const rows = sortedRows().slice(0, MAX_ROWS);
     if (!rows.length) return;
     ev.preventDefault();
     const i = rows.findIndex((r) => r.key === currentPair?.key);
@@ -1554,5 +1747,4 @@ document.addEventListener("keydown", (ev) => {
 // ---------- boot ------------------------------------------------------
 applyText();
 loadStatus();
-const hashName = location.hash.slice(1);
-showTab(Object.keys(TAB_HASH).find((k) => TAB_HASH[k] === hashName) || OLD_HASH[hashName] || "spreads");
+showTab(tabFromHash() || "spreads", true);

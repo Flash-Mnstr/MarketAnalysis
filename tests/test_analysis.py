@@ -88,6 +88,13 @@ class PairStatsTest(unittest.TestCase):
         self.assertIsNone(p["depth"])
         self.assertAlmostEqual(p["score"], p["edge"] * math.sqrt(10))
 
+    def test_recent_is_the_last_hour_the_pair_traded_in(self):
+        rows = [div_ex(0, 300), div_chaos(0), div_chaos(H)]  # ex didn't trade in the newest hour
+        out, _ = analysis.pair_stats(rows, 2)
+        p = next(p for p in out if p["lo"] == EX)
+        self.assertIsNone(p["last"])
+        self.assertAlmostEqual(p["recent"], 300)
+
     def test_price_is_oriented_when_the_valuable_item_is_a(self):
         out, _ = analysis.pair_stats([div_chaos(0, 400)], 1)
         p = out[0]
