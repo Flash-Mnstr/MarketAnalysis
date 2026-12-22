@@ -1,4 +1,4 @@
-"""Builds dist/MarketAnalysis-<version>-windows.zip: a folder that runs without installing Python.
+"""Builds dist/MarketAnalysis-windows.zip: a folder that runs without installing Python.
 
 Run on Windows from anywhere:  python tools/build_windows.py
 
@@ -15,8 +15,6 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-from marketanalysis import __version__  # noqa: E402
 
 # The official "embeddable" Python. To update: change both, the checksum is in the .spdx.json next to the zip.
 PYTHON = "3.14.11"
@@ -94,7 +92,7 @@ def main() -> None:
     assemble(folder)
     check(folder)
     DIST.mkdir(exist_ok=True)
-    out = DIST / f"{NAME}-{__version__}-windows.zip"
+    out = DIST / f"{NAME}-windows.zip"  # no version: the README download link uses this name
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for f in sorted(p for p in folder.rglob("*") if p.is_file()):
             z.write(f, f.relative_to(stage))

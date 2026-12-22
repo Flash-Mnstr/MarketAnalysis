@@ -1,16 +1,30 @@
 # MarketAnalysis: PoE2 currency exchange dashboard
 
-A local browser dashboard for flipping on the Path of Exile 2 currency exchange.
-Pure Python standard library, so there's nothing to install beyond Python 3.10+.
+A dashboard for flipping on the Path of Exile 2 currency exchange. It runs on your own PC.
+
+## Download for Windows
+
+### [⬇ Download MarketAnalysis](https://github.com/Flash-Mnstr/MarketAnalysis/releases/latest/download/MarketAnalysis-windows.zip)
+
+1. Right-click the downloaded zip and choose **Extract All**.
+2. Open the extracted folder and double-click **MarketAnalysis**.
+
+There's nothing to install or build. It needs 64-bit Windows 10 or 11, and the first start takes a few minutes to
+download prices. If Windows says it "protected your PC" (the program isn't signed), click **More info**, then
+**Run anyway**. The "Source code" files on the releases page are for developers; you don't need them.
 
 ![The Opportunities tab: a sortable table of currency pairs under a filter strip; on the right the order ticket for Chaos Orb in div, with the buy and sell orders to type into the exchange, the profit and gold, and the price chart with both orders drawn on it](docs/opportunities.png)
+
+## Run from source
+
+For Linux, Steam Deck, or working on the code. It needs Python 3.10+ and nothing else.
 
 ```
 python3 -m marketanalysis
 ```
 Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of history (about 1–2 minutes).
 
-### As a Windows app
+### Build the Windows app
 
 `pythonw -m marketanalysis.desktop` opens the dashboard in its own window (Edge or Chrome in app mode) without a
 console, and stops when you close that window. To share it with people who don't have Python:
@@ -18,7 +32,8 @@ console, and stops when you close that window. To share it with people who don't
 ```
 python tools/build_windows.py
 ```
-This makes `dist/MarketAnalysis-<version>-windows.zip`: unzip it, double-click **MarketAnalysis**. It includes the
+This makes `dist/MarketAnalysis-windows.zip`, the file to attach to a GitHub release (keep the name: the download
+link above depends on it). Unzip it, double-click **MarketAnalysis**. It includes the
 official Python from python.org (downloaded once, checked against its checksum) and only files that git tracks, so
 your database, flips and stash screenshots stay out. The folder keeps its own data in `data/`; to update, replace
 everything else. The program isn't signed, so Windows may warn the first time.
