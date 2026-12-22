@@ -83,6 +83,14 @@ class NameHelpersTest(unittest.TestCase):
         self.assertEqual(cats(e, "Metadata/Items/Foo/Bar"), {"essences"})
 
 
+class StaticFilesTest(unittest.TestCase):
+    def test_pictures_have_an_image_type(self):
+        for f in ("icon.ico", "icon.png", "stonks.webp"):
+            with self.subTest(f=f):
+                self.assertTrue((server.STATIC / f).is_file())
+                self.assertTrue(server.CONTENT_TYPES[Path(f).suffix].startswith("image/"))
+
+
 class PairsEndpointTest(unittest.TestCase):
     N = 600
 

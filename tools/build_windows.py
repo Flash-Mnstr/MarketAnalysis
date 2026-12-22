@@ -26,7 +26,7 @@ PYTHON_URL = f"https://www.python.org/ftp/python/{PYTHON}/python-{PYTHON}-embed-
 BUILD, DIST = ROOT / "build", ROOT / "dist"
 NAME = "MarketAnalysis"
 CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / r"Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-SOURCE_SUFFIXES = {".py", ".json", ".js", ".html", ".css", ".ico", ".png", ".gz", ""}  # "": LICENSE
+SOURCE_SUFFIXES = {".py", ".json", ".js", ".html", ".css", ".ico", ".png", ".webp", ".gz", ""}  # "": LICENSE
 
 
 def python_zip() -> Path:
