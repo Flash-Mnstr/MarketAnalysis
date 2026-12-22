@@ -28,25 +28,43 @@ def _aggregate(rows):
 
 
 def value_items(pairs) -> dict[str, float]:
-    """Value every item in Divine Orbs by walking the most-traded pairs from Divine outwards."""
+    """Value every item in Divine Orbs (see value_items_vol)."""
+    return value_items_vol(pairs)[0]
+
+
+def value_items_vol(pairs) -> tuple[dict[str, float], dict[str, float]]:
+    """Value every item in Divine Orbs, each from its busiest market against a hub currency.
+
+    Exalted and Chaos are valued first, then every other item against the three hubs; items no hub
+    trades with are valued through the items they do trade with. Busiest means most units of the item
+    traded, not most Divine: one overpaid trade ("1 div for a cheap essence") counts as a lot of
+    Divine, but as few units, so it can't outweigh the market where the item really trades.
+
+    Returns the values, and for each item the volume (in Divine) its value is based on."""
     tot = {k: (sum(r["vol_a"] for r in v), sum(r["vol_b"] for r in v)) for k, v in pairs.items()}
-    val = {DIVINE: 1.0}
-    for _ in range(6):
-        cand: dict[str, tuple[float, float]] = {}
-        for (a, b), (va, vb) in tot.items():
-            if (a in val) == (b in val):
-                continue
-            known, other = (a, b) if a in val else (b, a)
-            vk, vo = (va, vb) if known == a else (vb, va)
-            weight = vk * val[known]  # traded volume, in divine
-            price = weight / vo  # divine per unit of `other`
-            if other not in cand or weight > cand[other][0]:
-                cand[other] = (weight, price)
-        if not cand:
-            break
-        for item, (_w, price) in cand.items():
-            val[item] = price
-    return val
+    markets = defaultdict(list)  # item -> [(other item, units of item, units of other)]
+    for (a, b), (va, vb) in tot.items():
+        markets[a].append((b, va, vb))
+        markets[b].append((a, vb, va))
+    val, vol = {DIVINE: 1.0}, {DIVINE: math.inf}
+
+    def value(items, known):
+        """Value the items that trade against `known` ones; all from the same known values."""
+        found = {}
+        for i in items:
+            best = max(((units, paid * val[k]) for k, units, paid in markets[i] if k in known), default=None)
+            if best:
+                found[i] = best
+        for i, (units, div) in found.items():
+            val[i], vol[i] = div / units, div
+        return found
+
+    while value([h for h in HUBS if h in markets and h not in val], set(val)):
+        pass  # twice at most: a hub without a Divine market is valued through the other one
+    known = set(val)
+    while value([i for i in markets if i not in val], known):
+        known = set(val)  # after the hubs: whatever has a value by now
+    return val, vol
 
 
 def _median(xs):
@@ -82,7 +100,8 @@ def pair_stats(rows, window_hours: int, min_vol: float = 0.0):
 
         vwap = oriented(va / vb)
         last = hrs[-1]
-        last_rate = oriented(last["vol_a"] / last["vol_b"]) if last["hour"] == latest_hour else None
+        recent = oriented(last["vol_a"] / last["vol_b"])
+        last_rate = recent if last["hour"] == latest_hour else None
 
         # Edge: per hour, distance from the average to the *nearer* extreme trade.
         # One side is often a fat-finger fill (e.g. 1 Divine for 25 Exalted), the
@@ -111,6 +130,7 @@ def pair_stats(rows, window_hours: int, min_vol: float = 0.0):
             "hi": hi_item, "lo": lo_item, "a": a, "b": b,
             "price": vwap,               # lo per hi, window VWAP
             "last": last_rate,           # lo per hi, latest hour average
+            "recent": recent,            # lo per hi, average of the last hour it traded in
             "trend": (last_rate / vwap - 1) if last_rate and vwap else None,
             "edge": edge,                # median nearer-extreme distance from average
             "swing": swing,              # median |hour-over-hour change| of the average

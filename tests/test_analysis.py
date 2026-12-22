@@ -30,6 +30,32 @@ class ValueItemsTest(unittest.TestCase):
         ]
         self.assertAlmostEqual(self.value(rows)[Y], 0.1)
 
+    def test_a_few_overpaid_divine_trades_do_not_set_the_price(self):
+        rows = [
+            div_ex(0), div_chaos(0),
+            row(DIV, Y, 0, 5, 5),    # five sold for a whole div each: 5 div traded
+            row(EX, Y, 0, 600, 200),  # the real market, 2 div traded: 1 Y = 3 ex = 0.01 div
+        ]
+        val, vol = analysis.value_items_vol(analysis._aggregate(rows))
+        self.assertAlmostEqual(val[Y], 0.01)
+        self.assertAlmostEqual(vol[Y], 2)
+
+    def test_hub_markets_go_before_other_items(self):
+        rows = [
+            div_ex(0), row(DIV, LONELY_A, 0, 1, 1),
+            row(LONELY_A, Y, 0, 50, 5000),  # many units, but against an item that isn't a hub
+            row(EX, Y, 0, 300, 100),
+        ]
+        self.assertAlmostEqual(self.value(rows)[Y], 0.01)
+
+    def test_items_no_hub_trades_with_are_valued_through_others(self):
+        val = self.value([div_ex(0), row(DIV, LONELY_A, 0, 1, 2), row(LONELY_A, Y, 0, 10, 50)])
+        self.assertAlmostEqual(val[Y], 0.1)  # 5 Y = 1 A = 0.5 div
+
+    def test_hub_without_a_divine_market_is_valued_through_the_other(self):
+        val = self.value([div_ex(0), row(EX, C, 0, 30, 40)])
+        self.assertAlmostEqual(val[C], 0.75 / 300)
+
     def test_items_without_a_path_to_divine_are_left_out(self):
         val = self.value([div_ex(0), row(LONELY_A, LONELY_B, 0, 5, 5)])
         self.assertNotIn(LONELY_A, val)
@@ -61,6 +87,13 @@ class PairStatsTest(unittest.TestCase):
         self.assertEqual(p["hours"], 2)
         self.assertIsNone(p["depth"])
         self.assertAlmostEqual(p["score"], p["edge"] * math.sqrt(10))
+
+    def test_recent_is_the_last_hour_the_pair_traded_in(self):
+        rows = [div_ex(0, 300), div_chaos(0), div_chaos(H)]  # ex didn't trade in the newest hour
+        out, _ = analysis.pair_stats(rows, 2)
+        p = next(p for p in out if p["lo"] == EX)
+        self.assertIsNone(p["last"])
+        self.assertAlmostEqual(p["recent"], 300)
 
     def test_price_is_oriented_when_the_valuable_item_is_a(self):
         out, _ = analysis.pair_stats([div_chaos(0, 400)], 1)

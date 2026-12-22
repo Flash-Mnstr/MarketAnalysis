@@ -14,6 +14,7 @@
     <button type="button" role="tab" data-tab="spreads" aria-selected="true"></button>
     <button type="button" role="tab" data-tab="triangles" aria-selected="false"></button>
     <button type="button" role="tab" data-tab="flips" aria-selected="false"></button>
+    <button type="button" role="tab" data-tab="stash" aria-selected="false"></button>
   </nav>
   <div class="status" id="status" aria-live="polite"></div>
   <button type="button" id="refresh" class="btn"></button>
@@ -35,9 +36,9 @@
           <option value="48">48 h</option><option value="72">72 h</option>
         </select></label>
       <label class="field"><span data-text="spreads.minVolShort"></span>
-        <input id="sp-minvol" type="number" min="0" step="0.5" value="1"> <span data-text="spreads.perHour"></span></label>
+        <input data-step="0.5" id="sp-minvol" type="text" class="dec" inputmode="decimal" value="1"> <span data-text="spreads.perHour"></span></label>
       <label class="field gold-field"><span data-text="spreads.budget"></span>
-        <input id="sp-budget" type="number" min="0" step="10" placeholder="any"> <span data-text="spreads.budgetUnit"></span></label>
+        <input data-step="10" id="sp-budget" type="text" class="dec" inputmode="decimal" placeholder="any"> <span data-text="spreads.budgetUnit"></span></label>
       <span class="count" id="sp-count"></span>
     </div>
     <div class="desk">
@@ -71,21 +72,22 @@
             </div>
             <div class="legs-prices">
               <label><span data-text="calc.buyAt"></span>
-                <input name="buy" type="number" min="0" step="any" class="inline-in"></label>
+                <input name="buy" type="text" inputmode="decimal" class="dec inline-in"></label>
               <label><span data-text="calc.sellAt"></span>
-                <input name="sell" type="number" min="0" step="any" class="inline-in"></label>
+                <input name="sell" type="text" inputmode="decimal" class="dec inline-in"></label>
               <span class="muted small" id="pd-calc-unit"></span>
               <button type="button" class="btn small" id="pd-calc-reset" data-text="calc.reset"></button>
             </div>
+            <p class="legs-note warn" id="pd-calc-moved" role="status" hidden></p>
             <div id="pd-calc-out"></div>
           </form>
 
           <form class="logbar" id="pd-form" autocomplete="off">
             <span data-text="flips.f1"></span>
-            <input name="spent" type="number" step="any" min="0" required class="inline-in">
+            <input name="spent" type="text" inputmode="decimal" required class="dec inline-in">
             <span id="pd-form-base"></span>
             <span data-text="flips.f2"></span>
-            <input name="qty" type="number" step="any" min="0" required class="inline-in">
+            <input name="qty" type="text" inputmode="decimal" required class="dec inline-in">
             <span id="pd-form-target"></span>
             <button type="button" class="btn small" id="pd-swap"></button>
             <button type="submit" class="btn primary"><span data-text="pair.log"></span><kbd>L</kbd></button>
@@ -130,10 +132,10 @@
           <option value="1">1 h</option><option value="3">3 h</option><option value="6" selected>6 h</option>
           <option value="12">12 h</option><option value="24">24 h</option>
         </select></label>
-      <label class="field"><span data-text="loops.minVol"></span> <input id="tr-minvol" type="number" min="0" value="20"></label>
-      <label class="field"><span data-text="loops.minGap"></span> <input id="tr-mingap" type="number" min="0" step="0.5" value="1"></label>
-      <label class="field"><span data-text="loops.maxGap"></span> <input id="tr-maxgap" type="number" min="1" step="5" value="50"></label>
-      <label class="field"><span data-text="loops.stake"></span> <input id="tr-stake" type="number" min="0" step="any" value="5"> <span>div</span></label>
+      <label class="field"><span data-text="loops.minVol"></span> <input id="tr-minvol" type="text" class="dec" inputmode="decimal" value="20"></label>
+      <label class="field"><span data-text="loops.minGap"></span> <input data-step="0.5" id="tr-mingap" type="text" class="dec" inputmode="decimal" value="1"></label>
+      <label class="field"><span data-text="loops.maxGap"></span> <input data-step="5" id="tr-maxgap" type="text" class="dec" inputmode="decimal" value="50"></label>
+      <label class="field"><span data-text="loops.stake"></span> <input id="tr-stake" type="text" class="dec" inputmode="decimal" value="5"> <span>div</span></label>
       <span class="count" id="tr-count"></span>
     </div>
     <div class="ledger">
@@ -155,13 +157,13 @@
     </dl>
     <form class="addbar" id="fl-form" autocomplete="off">
       <span data-text="flips.f1"></span>
-      <input name="spent" type="number" step="any" min="0" required class="q" aria-label="amount paid">
-      <input name="base" type="text" list="item-list" required placeholder="Divine Orb" aria-label="currency paid">
+      <input name="spent" type="text" inputmode="decimal" required class="dec q" aria-label="amount paid">
+      <input name="base" type="text" list="item-list" required placeholder="e.g. Divine Orb" aria-label="currency paid">
       <span data-text="flips.f2"></span>
-      <input name="qty" type="number" step="any" min="0" required class="q" aria-label="amount bought">
-      <input name="target" type="text" list="item-list" required placeholder="Exalted Orb" aria-label="item bought">
+      <input name="qty" type="text" inputmode="decimal" required class="dec q" aria-label="amount bought">
+      <input name="target" type="text" list="item-list" required placeholder="e.g. Exalted Orb" aria-label="item bought">
       <span data-text="flips.f3short"></span>
-      <input name="received" type="number" step="any" min="0" class="q" placeholder="–" aria-label="amount sold back for">
+      <input name="received" type="text" inputmode="decimal" class="dec q" placeholder="–" aria-label="amount sold back for">
       <input name="note" type="text" maxlength="500" class="note">
       <button type="submit" class="btn primary" data-text="flips.add"></button>
       <span class="error" id="fl-error" role="alert"></span>
@@ -172,10 +174,34 @@
       <table class="data" id="fl-table"><thead><tr></tr></thead><tbody></tbody></table>
     </div>
   </section>
+
+  <!-- Stash value: read a currency-tab screenshot, value it at the last hour's prices -->
+  <section class="tab view" id="tab-stash" hidden>
+    <dl class="tally">
+      <div><dt data-text="stash.totalChaos"></dt><dd id="st-chaos">–</dd></div>
+      <div><dt data-text="stash.totalDiv"></dt><dd id="st-div">–</dd></div>
+      <div><dt data-text="stash.pricesAt"></dt><dd id="st-hour">–</dd></div>
+      <div><dt data-text="stash.toCheck"></dt><dd id="st-check">–</dd></div>
+    </dl>
+    <div class="shot-bar">
+      <div class="shot-drop" id="st-drop" tabindex="0">
+        <span data-text="stash.drop"></span>
+        <button type="button" class="ghost" data-text="stash.choose"></button>
+        <input type="file" accept="image/png" hidden>
+      </div>
+      <div class="shot-msg small" id="st-msg" role="status"></div>
+    </div>
+    <div class="ledger">
+      <div id="st-empty"></div>
+      <table class="data" id="st-table" hidden><thead><tr></tr></thead><tbody></tbody></table>
+      <details class="how"><summary data-text="how"></summary><div data-text="stash.how"></div></details>
+    </div>
+  </section>
 </main>
 
 <footer data-text="footer"></footer>
 <script src="/app.js"></script>
 <script src="/screenshot.js"></script>
+<script src="/stash.js"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import analysis, sources
+from . import analysis, sources, stash
 from .collector import Collector
 from .store import Store, flip_sold
 
@@ -22,6 +22,8 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", 
 HOUR = 3600
 MAX_AMOUNT = 1e9  # far beyond any real trade; rejects inf/typos
 MAX_BODY = 64 * 1024
+MAX_IMAGE = 32 * 1024 * 1024  # a screenshot upload, PNG
+STASH_MIN_VOL = 2.0  # div traded in the newest hour below which an item's 24 h price is the better guess
 REFRESH_MIN_GAP = 60  # seconds between dashboard-triggered refreshes
 
 
@@ -101,10 +103,11 @@ class App:
                 counts[c] += 1
             if cat and cat not in cats:
                 continue
-            if len(res) < 500:
-                res.append(p)
+            res.append(p)
         used = {i for p in res for i in (p["hi"], p["lo"])}
-        return {"pairs": res, "items": _items(names, used, val), "categories": counts}
+        # The best score at this window and minimum, whatever the other filters: the top of the 0-100 scale.
+        best = max((p["score"] for p in stats), default=0)
+        return {"pairs": res, "items": _items(names, used, val), "categories": counts, "best_score": best}
 
     def triangles(self, q):
         hours = _int(q, "hours", 6, 1, 24)
@@ -147,6 +150,33 @@ class App:
             return {"items": {}}
         _p, val = self._pairs(key, 24, 0.0)
         return {"items": _items(self.names(), set(val), val)}
+
+    # ---- stash value ---------------------------------------------------
+    def stash_prices(self, _q):
+        """Prices for valuing a stash: every item's value in div from the newest hour's trades alone. An
+        item that didn't trade that hour, or barely, falls back to its 24 h value, and is marked so."""
+        key = self._key()
+        if not key[0] or not key[1]:
+            return {"items": {}, "basis": {}, "hour": None, "chaos": sources.CHAOS, "divine": sources.DIVINE}
+        last, vol = analysis.value_items_vol(analysis._aggregate(self._rows(key[0], key[1], 1)))
+        last = {i: v for i, v in last.items() if vol[i] >= STASH_MIN_VOL}
+        day = self._pairs(key, 24, 0.0)[1]
+        val = {**day, **last}
+        return {
+            "items": _items(self.names(), set(val), val),
+            "basis": {i: "1h" if i in last else "24h" for i in val},
+            "hour": key[1],
+            "chaos": sources.CHAOS,
+            "divine": sources.DIVINE,
+        }
+
+    def read_stash(self, data: bytes):
+        """Read a currency-tab screenshot. Each slot gets the exchange id of its item (None if unknown)."""
+        res = stash.read_stash(data)
+        by_name = {n["name"]: i for i, n in self.names().items() if n.get("name")}
+        for sl in res["slots"]:
+            sl["item"] = by_name.get(sl["name"]) if sl["name"] else None
+        return res
 
     # ---- flips ---------------------------------------------------------
     def flips(self, _q):
@@ -348,6 +378,7 @@ def make_handler(app: App, port: int, local_only: bool):
         "/api/pair": app.pair,
         "/api/items": app.items,
         "/api/flips": app.flips,
+        "/api/stash/prices": app.stash_prices,
     }
 
     class Handler(BaseHTTPRequestHandler):
@@ -382,6 +413,19 @@ def make_handler(app: App, port: int, local_only: bool):
             if not isinstance(body, dict):
                 raise ValueError("body must be a JSON object")
             return body
+
+        def _image(self):
+            """A PNG upload. Requiring image/png (not a form type) forces a CORS preflight cross-site."""
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "image/png":
+                raise ValueError("send the screenshot as a PNG image (Content-Type: image/png)")
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise ValueError("bad Content-Length") from None
+            if n <= 0 or n > MAX_IMAGE:
+                raise ValueError(f"the screenshot must be a PNG of at most {MAX_IMAGE // (1024 * 1024)} MB")
+            return self.rfile.read(n)
 
         def _allowed(self):
             """Block DNS rebinding (Host) and cross-site requests (Origin)."""
@@ -430,6 +474,8 @@ def make_handler(app: App, port: int, local_only: bool):
                 return self._json({"ok": True})
             if path == "/api/flips":
                 return self._guard(lambda: app.add_flip(self._body()))
+            if path == "/api/stash":
+                return self._guard(lambda: app.read_stash(self._image()))
             m = re.fullmatch(r"/api/flips/(\d+)/(sell|close)", path)  # close: the old name, sells everything left
             if m:
                 return self._guard(lambda: app.sell_flip(int(m.group(1)), self._body()))

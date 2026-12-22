@@ -14,9 +14,10 @@ Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of his
 
 | Tab | What it's for |
 |---|---|
-| **Opportunities** | A sortable table of currency pairs where prices move enough to buy low and sell high: room to flip, amount traded, hourly move, orders waiting and gold per div of profit. Filter by the in-game exchange categories (Currency, Essences, Runes, …); **Flip with div / c / ex** keeps the pairs traded against that currency (the div and c buttons also set a busy-market minimum and a gold budget). Pairs that cost more gold than your **gold budget** stay in the list, faded. Pick one to open its **order ticket**: the round trip in whole numbers (buy order, then sell it back, as the I want / I have numbers to copy into the exchange), what you keep, its worth in div, the gold for both orders and whether that fits your budget. Your buy and sell prices are drawn on the hourly price chart, next to the trade loops through the pair; **Log as a flip** writes it down. Keys: J/K move through the pairs, / searches, L logs, 1–3 switch tabs. |
+| **Opportunities** | A sortable table of currency pairs where prices move enough to buy low and sell high: room to flip, amount traded, hourly move, orders waiting and gold per div of profit. Filter by the in-game exchange categories (Currency, Essences, Runes, …); **Flip with div / c / ex** keeps the pairs traded against that currency (the div and c buttons also set a busy-market minimum and a gold budget). Pairs that cost more gold than your **gold budget** stay in the list, faded. Pick one to open its **order ticket**: the round trip in whole numbers (buy order, then sell it back, as the I want / I have numbers to copy into the exchange), what you keep, its worth in div, the gold for both orders and whether that fits your budget. Your buy and sell prices are drawn on the hourly price chart, next to the trade loops through the pair; **Log as a flip** writes it down. Keys: J/K move through the pairs, / searches, L logs, 1–4 switch tabs. |
 | **Trade loops** | Chains of three trades (e.g. div → ex → Perfect Orb of Augmentation → div) that end with more than you started with, one row each. Open a loop to see the three orders for the stake you pick, rounded to whole numbers like the exchange does, and what that really gains. |
 | **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. Open flips come first, with a bar for how much is sold. Sell all or part of a flip, in as many sales as you like: what you sold counts as profit made, and what you still hold is estimated at today's prices. Each flip shows the ratio it was bought at, and the Sell form shows the order boxes for your sell ratio. When the exchange closes a buy order after only part of it filled, **Split** keeps what filled on the flip and turns the rest into a new open flip, priced at the ratio you want to re-list it at (the order boxes for that new buy order are shown, in whole numbers). |
+| **Stash value** | What your currency stash tab is worth. Drop, paste or pick a PNG screenshot of the currency stash tab: the stack sizes are read, each item is priced at its average price in the **newest hour** of exchange data (the 24 h average if less than 2 div of it traded that hour), and the total is shown in chaos and divine. Amounts that may be misread are marked: check them against the game and correct any amount by typing in it. Slots whose item isn't known yet get a picker, and your choice is remembered. The amounts are kept in your browser and re-priced every hour. |
 
 <table>
   <tr>
@@ -43,7 +44,28 @@ The reading happens entirely in your browser with a vendored copy of
 screenshots are not uploaded anywhere, and the reader is only loaded when you use it.
 So far it knows completed orders only.
 
-Each tab can be opened directly: `#opportunities`, `#loops`, `#flips` (old `#history` links open Opportunities).
+**Reading the stash screenshot** works without OCR or machine learning, in plain Python on the dashboard server
+(`marketanalysis/stash.py`). Which item sits in which slot comes from the tab's fixed layout, so icons are never
+recognised. The slots' navy background gives the screenshot's scale and position, so crops and small size
+differences don't matter. The stack numbers are drawn in pure grey (white on a black outline), unlike the
+coloured icons; they are cut into digits and each digit is compared pixel by pixel with stored pictures of 0–9
+(`marketanalysis/stash_digits.json`). On the two test screenshots it reads 50 and 47 of 51 slots right, and every
+misread is among the amounts it marks for checking. The screenshot is read on your own machine and not stored.
+It also works from the command line:
+
+```
+python3 -m marketanalysis.stash SCREENSHOT.png
+```
+
+If you change your resolution or UI scale and the numbers stop reading well, relearn the digit pictures from a
+screenshot whose stack sizes you write down in a JSON file, slot id → amount (`null` for an empty slot), e.g.
+`{"chaos": 2156, "exalted": 816, "divine": 3, ...}`; the slot ids are in `LAYOUT` in `stash.py`:
+
+```
+python3 -m marketanalysis.stash --learn SCREENSHOT.png AMOUNTS.json
+```
+
+Each tab can be opened directly: `#opportunities`, `#loops`, `#flips`, `#stash` (old `#history` links open Opportunities).
 
 ## Glossary
 
@@ -56,7 +78,9 @@ Each tab can be opened directly: `#opportunities`, `#loops`, `#flips` (old `#his
 | **Hourly move** | How much the average price typically changes from one hour to the next. |
 | **Traded per hour** | Average amount traded per hour, valued in Divine Orbs. |
 | **Orders waiting** | Value of the orders listed on the thinner side of the order book, in Divine Orbs. |
-| **Opportunity** | Room to flip × √(traded per hour), shown as 1–5 stars relative to the rest of the list. |
+| **Opportunity** | Room to flip × √(traded per hour), shown from 0 to 100: 100 is the best pair at the window and minimum you picked. |
+| **Profit at ~5 div** | What the order ticket's opening prices make with a stake of about 5 div, after rounding both orders to whole numbers. "from 7 div" means it only pays from that amount. |
+| **Your gain** | For a trade loop: what you end up with for your stake, with every order rounded to whole numbers. |
 | **Seen in X of Y hours** | For a trade loop: in how many separate hours it paid in the same direction. |
 | **Short names** | div = Divine Orb, ex = Exalted Orb, c = Chaos Orb, annul = Orb of Annulment, and so on (list in `app.js`). |
 
