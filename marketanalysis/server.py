@@ -20,7 +20,7 @@ from .store import Store, flip_sold
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
-                 ".ico": "image/x-icon", ".png": "image/png"}
+                 ".ico": "image/x-icon", ".png": "image/png", ".webp": "image/webp"}
 HOUR = 3600
 MAX_AMOUNT = 1e9  # far beyond any real trade; rejects inf/typos
 MAX_BODY = 64 * 1024

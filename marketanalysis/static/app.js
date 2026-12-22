@@ -252,7 +252,8 @@ const TEXT = {
     listMissing: "The currency list hasn't loaded yet; prices may still be downloading. Try again in a minute.",
     notFound: (what) => `No currency called "${what}". Type its name, like Divine Orb, or a short name, like div.`,
     ambiguous: (what, names) => `"${what}" fits several currencies (${names}). Type a bit more of the name.`,
-    empty: "No flips yet. Add one with the bar above, or log one from an order ticket.",
+    emptyTitle: "No flips yet",
+    empty: "Add one with the bar above, or log one from an order ticket.",
     openGroup: (n) => `Open (${n})`,
     closedGroup: (n) => `Sold (${n})`,
     sold: "Sell",
@@ -1485,7 +1486,9 @@ loaders.flips = async () => {
     $("#fl-open").textContent = open;
     const tbody = $("#fl-table tbody");
     if (!j.flips.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="l muted">${esc(F.empty)}</td></tr>`;
+      tbody.innerHTML = `<tr class="fl-empty"><td colspan="9"><figure>
+        <img src="/stonks.webp" alt="" width="1040" height="779">
+        <figcaption><strong>${esc(F.emptyTitle)}</strong>${esc(F.empty)}</figcaption></figure></td></tr>`;
       return;
     }
     // Sold: nothing yet, everything ("10 c"), or part of it with a bar ("50 of 70 for 9 c · 20 X left").
