@@ -10,6 +10,19 @@ python3 -m marketanalysis
 ```
 Then open <http://127.0.0.1:8765>. On the first run it downloads 72 hours of history (about 1–2 minutes).
 
+### As a Windows app
+
+`pythonw -m marketanalysis.desktop` opens the dashboard in its own window (Edge or Chrome in app mode) without a
+console, and stops when you close that window. To share it with people who don't have Python:
+
+```
+python tools/build_windows.py
+```
+This makes `dist/MarketAnalysis-<version>-windows.zip`: unzip it, double-click **MarketAnalysis**. It includes the
+official Python from python.org (downloaded once, checked against its checksum) and only files that git tracks, so
+your database, flips and stash screenshots stay out. The folder keeps its own data in `data/`; to update, replace
+everything else. The program isn't signed, so Windows may warn the first time.
+
 ## What it shows
 
 | Tab | What it's for |

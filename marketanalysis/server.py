@@ -4,6 +4,7 @@ import ipaddress
 import json
 import logging
 import math
+import os
 import re
 import time
 from functools import lru_cache
@@ -18,7 +19,8 @@ from .store import Store, flip_sold
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
-CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css"}
+CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
+                 ".ico": "image/x-icon", ".png": "image/png"}
 HOUR = 3600
 MAX_AMOUNT = 1e9  # far beyond any real trade; rejects inf/typos
 MAX_BODY = 64 * 1024
@@ -495,14 +497,23 @@ def make_handler(app: App, port: int, local_only: bool):
     return Handler
 
 
-def serve(store: Store, collector: Collector, host: str, port: int) -> None:
+class Server(ThreadingHTTPServer):
+    # On Windows this option lets a second program take a port that is already in use.
+    allow_reuse_address = os.name != "nt"
+
+
+def make_server(store: Store, collector: Collector, host: str, port: int) -> Server:
     app = App(store, collector)
     local_only = _is_loopback(host)
     if not local_only:
         log.warning(
             "binding to %s: the dashboard has no login, so anyone who can reach this address "
             "can read and change your flips", host)
-    httpd = ThreadingHTTPServer((host, port), make_handler(app, port, local_only))
+    return Server((host, port), make_handler(app, port, local_only))
+
+
+def serve(store: Store, collector: Collector, host: str, port: int) -> None:
+    httpd = make_server(store, collector, host, port)
     log.info("dashboard on http://%s:%d", host, port)
     try:
         httpd.serve_forever()
