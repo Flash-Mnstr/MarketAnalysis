@@ -198,6 +198,13 @@ class StashEndpointsTest(unittest.TestCase):
         self.assertEqual(p["items"][DIV]["div"], 1.0)
         self.assertEqual((p["chaos"], p["divine"]), (C, DIV))
 
+    def test_barely_traded_last_hour_uses_the_24h_price(self):
+        self.store.save_hour("L", 3600, [self.flat(div_ex(3600, 300))])
+        self.store.save_hour("L", 7200, [self.flat(div_ex(7200, 20, div=1))])  # 1 div traded, way off
+        p = self.app.stash_prices({})
+        self.assertAlmostEqual(p["items"][EX]["div"], 11 / 3020)
+        self.assertEqual(p["basis"][EX], "24h")
+
     def test_prices_without_data(self):
         self.assertEqual(self.app.stash_prices({})["items"], {})
 

@@ -23,6 +23,7 @@ HOUR = 3600
 MAX_AMOUNT = 1e9  # far beyond any real trade; rejects inf/typos
 MAX_BODY = 64 * 1024
 MAX_IMAGE = 32 * 1024 * 1024  # a screenshot upload, PNG
+STASH_MIN_VOL = 2.0  # div traded in the newest hour below which an item's 24 h price is the better guess
 REFRESH_MIN_GAP = 60  # seconds between dashboard-triggered refreshes
 
 
@@ -152,11 +153,12 @@ class App:
     # ---- stash value ---------------------------------------------------
     def stash_prices(self, _q):
         """Prices for valuing a stash: every item's value in div from the newest hour's trades alone. An
-        item that didn't trade that hour falls back to its 24 h value, and is marked so."""
+        item that didn't trade that hour, or barely, falls back to its 24 h value, and is marked so."""
         key = self._key()
         if not key[0] or not key[1]:
             return {"items": {}, "basis": {}, "hour": None, "chaos": sources.CHAOS, "divine": sources.DIVINE}
-        last = self._pairs(key, 1, 0.0)[1]
+        last, vol = analysis.value_items_vol(analysis._aggregate(self._rows(key[0], key[1], 1)))
+        last = {i: v for i, v in last.items() if vol[i] >= STASH_MIN_VOL}
         day = self._pairs(key, 24, 0.0)[1]
         val = {**day, **last}
         return {

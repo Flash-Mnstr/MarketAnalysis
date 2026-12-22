@@ -307,14 +307,14 @@ const TEXT = {
     pickTip: "Which item is in this slot? Your choice is remembered for this slot.",
     checkTip: "This amount may be misread. Compare it with the game and correct it here.",
     dayPrice: "24 h",
-    dayPriceTip: "Not traded in the last hour: priced at its 24 h average instead.",
+    dayPriceTip: "Hardly traded in the last hour: priced at its 24 h average instead.",
     noPrice: "no price",
     emptyGroup: "Empty or unread slots: type an amount if the slot isn't empty",
     how:
       "The screenshot is read on this computer, by comparing the stack numbers with stored pictures of the digits 0–9. " +
       "Which item is in which slot comes from the tab's fixed layout, not from the icons. " +
       "Amounts that fit less well are marked: check those against the game, and correct any amount by typing in it. " +
-      "Each item is valued at the average price it traded at in the newest hour of exchange data; items that didn't trade " +
+      "Each item is valued at the average price it traded at in the newest hour of exchange data; items that hardly traded " +
       "that hour use their 24 h average. Chaos and divine totals use the same hour's rate. " +
       "This is what the stash would fetch at those average prices; selling it all would take time, gold and some margin.",
   },
@@ -895,7 +895,9 @@ $("#pd-calc").addEventListener("submit", (ev) => ev.preventDefault());
 $("#pd-calc-swap").addEventListener("click", () => $("#pd-swap").click());
 $("#pd-calc-reset").addEventListener("click", () => setMarketRatio());
 
+let pairLoad = 0; // number of the latest /api/pair request
 loaders.pair = async () => {
+  const load = ++pairLoad;
   const has = !!currentPair;
   $("#pd-empty").hidden = has;
   $("#pd-body").hidden = !has;
@@ -903,6 +905,7 @@ loaders.pair = async () => {
   const P = TEXT.pair;
   const q = new URLSearchParams({ a: currentPair.a, b: currentPair.b, hours: pairHours });
   const j = await api(`/api/pair?${q}`);
+  if (load !== pairLoad) return; // another pair or chart window was picked meanwhile; its own answer fills the ticket
   Object.assign(ITEMS, j.items);
   // Keep a swapped direction and typed prices while the same pair is on screen (e.g. a new chart window).
   const fresh = pairInfo?.key !== currentPair.key;
