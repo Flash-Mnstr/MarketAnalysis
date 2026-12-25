@@ -42,9 +42,9 @@ everything else. The program isn't signed, so Windows may warn the first time.
 
 | Tab | What it's for |
 |---|---|
-| **Opportunities** | A sortable table of currency pairs where prices move enough to buy low and sell high: room to flip, amount traded, hourly move, orders waiting and gold per div of profit. Filter by the in-game exchange categories (Currency, Essences, Runes, …); **Flip with div / c / ex** keeps the pairs traded against that currency (the div and c buttons also set a busy-market minimum and a gold budget). Pairs that cost more gold than your **gold budget** stay in the list, faded. Pick one to open its **order ticket**: the round trip in whole numbers (buy order, then sell it back, as the I want / I have numbers to copy into the exchange), what you keep, its worth in div, the gold for both orders and whether that fits your budget. Your buy and sell prices are drawn on the hourly price chart, next to the trade loops through the pair; **Log as a flip** writes it down. Keys: J/K move through the pairs, / searches, L logs, 1–4 switch tabs. |
+| **Opportunities** | A sortable table of currency pairs where prices move enough to buy low and sell high: room to flip, amount traded, hourly move, orders waiting and gold per div of profit. Filter by the in-game exchange categories (Currency, Essences, Runes, …); **Flip with div / c / ex** keeps the pairs traded against that currency (the div and c buttons also set a busy-market minimum and a gold budget). Pairs that cost more gold than your **gold budget** stay in the list, faded. Pick one to open its **order ticket**: the round trip in whole numbers (buy order, then sell it back, as the I want / I have numbers to copy into the exchange), what you keep, its worth in div, the gold for both orders and whether that fits your budget. Your buy and sell prices are drawn on the hourly price chart, next to the trade loops through the pair; **Easy to fill** (off by default) picks simpler ratios near your prices, so that less comes back unsold when the exchange closes a partly filled order (see [Orders that close early](#orders-that-close-early)). **Log as a flip** writes it down. Keys: J/K move through the pairs, / searches, L logs, 1–4 switch tabs. |
 | **Trade loops** | Chains of three trades (e.g. div → ex → Perfect Orb of Augmentation → div) that end with more than you started with, one row each. Open a loop to see the three orders for the stake you pick, rounded to whole numbers like the exchange does, and what that really gains. |
-| **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. Open flips come first, with a bar for how much is sold. Sell all or part of a flip, in as many sales as you like: what you sold counts as profit made, and what you still hold is estimated at today's prices. Each flip shows the ratio it was bought at, and the Sell form shows the order boxes for your sell ratio. When the exchange closes a buy order after only part of it filled, **Split** keeps what filled on the flip and turns the rest into a new open flip, priced at the ratio you want to re-list it at (the order boxes for that new buy order are shown, in whole numbers). |
+| **My flips** | Write down your flips to see what you actually earn, in Divine Orbs. Open flips come first, with a bar for how much is sold. Sell all or part of a flip, in as many sales as you like: what you sold counts as profit made, and what you still hold is estimated at today's prices. Each flip shows the ratio it was bought at, and the Sell form shows the order boxes for your sell ratio. When the exchange closes a buy order after only part of it filled, **Split** keeps what filled on the flip and turns the rest into a new open flip, priced at the ratio you want to re-list it at (the order boxes for that new buy order are shown, in whole numbers). Both forms have the **Easy to fill** option too. |
 | **Stash value** | What your currency stash tab is worth. Drop, paste or pick a PNG screenshot of the currency stash tab: the stack sizes are read, each item is priced at its average price in the **newest hour** of exchange data (the 24 h average if less than 2 div of it traded that hour), and the total is shown in chaos and divine. Amounts that may be misread are marked: check them against the game and correct any amount by typing in it. Slots whose item isn't known yet get a picker, and your choice is remembered. The amounts are kept in your browser and re-priced every hour. |
 
 <table>
@@ -113,6 +113,17 @@ Each tab can be opened directly: `#opportunities`, `#loops`, `#flips`, `#stash` 
 | **Short names** | div = Divine Orb, ex = Exalted Orb, c = Chaos Orb, annul = Orb of Annulment, and so on (list in `app.js`). |
 
 All dashboard wording lives in the `TEXT` object at the top of `marketanalysis/static/app.js`.
+
+### Orders that close early
+The exchange trades an order at its exact ratio, in whole numbers. Selling 399 for 65 only fits the whole order,
+because 399 and 65 share no divisor: after someone buys part of it, the rest can't trade any more, and the
+exchange closes the order and gives that rest back. 387 for 63 is almost the same price, but fills in lots of
+43 for 7, so at most 42 can come back.
+
+Every order on the ticket and in the Sell and Split forms says how it fills. **Easy to fill** looks for a ratio
+within the limit you set (1% to start with, in either direction) that leaves the least untraded, counting both
+what isn't listed and what can come back. Moving the price can cost profit; the ticket shows how much. Trade
+loops don't use it. This is based on how players describe the PoE1 exchange, assuming PoE2's works the same.
 
 ## Data sources
 

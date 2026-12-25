@@ -209,6 +209,24 @@ const TEXT = {
     goldUnknown: "Profit, gold fee unknown",
   },
 
+  easy: {
+    label: "Easy to fill",
+    tip: "The exchange closes an order once what's left can't trade at its exact ratio, and gives the rest back. " +
+      "This picks a simpler ratio near your price, so the order fills in small lots and little can come back.",
+    within: "within",
+    limitTip: "How far the ratio may move from your price, in either direction.",
+    lots: (g, want, have, back) => `Fills in ${g} lots of ${want} for ${have}. At most ${back} can come back.`,
+    unitLots: (want, have) => `Fills in lots of ${want} for ${have}. Nothing can get stuck.`,
+    oneLot: (back) => `This ratio only fits the whole order: after a partial fill, up to ${back} can come back.`,
+    none: (p) => `No easier ratio within ${p}% of your price.`,
+    notListed: (n) => `${n} not listed.`,
+    fewer: (n) => `${n} fewer than you asked for.`,
+    leftOut: (n) => `${n} left out of the new flip.`,
+    versus: (d) => `${d} div compared with your exact prices.`,
+    use: (qty, got) => `Use ${qty} for ${got}`,
+    useTip: "Fill in this order's amounts as the sale.",
+  },
+
   pair: {
     pick: "Pick a pair from the list to open its order ticket.",
     window: "Chart window",
@@ -873,14 +891,75 @@ function calcModeLabels() {
   c.amount.setAttribute("aria-label", want ? `${itemName(id)} to buy` : `${itemName(id)} to put in`);
 }
 
+// ---------- easy-to-fill orders ----------
+// An order trades in lots: both sides divided by their greatest common divisor. When a partial fill leaves
+// less than one lot, the exchange closes the order and gives that rest back. So a small lot leaves little.
+const easy = { on: false, limit: 1 }; // the option, shared by the ticket and the My flips forms; limit in %
+const easyLimit = () => (easy.on ? easy.limit / 100 : null);
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+
+// An order of up to `max` of one side, at about `rate` of the other side per 1 of it, that leaves the least
+// untraded: what isn't listed plus the most that can come back (one less than a lot). Its price stays within
+// `limit` (0.01 = 1%) of `rate`. Returns [this side, other side], or null when `plain`, the order without
+// this option, is at least as good.
+function easyOrder(max, rate, limit, plain) {
+  if (limit == null || !(max >= 2 && rate > 0)) return null;
+  // Least untraded = most sure to trade: every lot but the last, (lots - 1) * lot.
+  let sure = plain.every(Number.isInteger) ? plain[0] - plain[0] / gcd(...plain) : 0;
+  let best = null, bestOff = Infinity;
+  const from = Math.max(1, Math.floor(1 / (rate * (1 + limit))));
+  // A lot of h leaves at most max - h sure to trade, so stop once that can't win. The 5000 keeps typing quick.
+  for (let h = from; h <= max / 2 && h < from + 5000 && max - h >= sure; h++) {
+    const w = Math.round(h * rate), off = Math.abs(w / h / rate - 1);
+    if (w < 1 || off > limit + EPS) continue;
+    const lots = Math.floor(max / h), s = (lots - 1) * h;
+    if (s > sure || (best && s === sure && off < bestOff - EPS)) [sure, best, bestOff] = [s, [lots * h, lots * w], off];
+  }
+  return best;
+}
+
+// How an order fills, in words. searched: the option looked for an easier ratio for it.
+function lotNote(want, wantId, have, haveId, searched = easy.on) {
+  if (!(Number.isInteger(want) && Number.isInteger(have) && want > 0 && have > 0)) return "";
+  const E = TEXT.easy, g = gcd(want, have), h = have / g;
+  const of = (n, id) => `${num(n)} ${short(id)}`;
+  if (h === 1) return E.unitLots(of(want / g, wantId), of(1, haveId));
+  if (g > 1) return E.lots(num(g), of(want / g, wantId), of(h, haveId), of(h - 1, haveId));
+  return E.oneLot(of(h - 1, haveId)) + (searched ? ` ${E.none(easy.limit)}` : "");
+}
+
+// The option's controls, for the ticket and the My flips forms.
+const easyControls = () =>
+  `<div class="easy"><label title="${esc(TEXT.easy.tip)}"><input type="checkbox" data-easy="on"${easy.on ? " checked" : ""}> ${esc(TEXT.easy.label)}</label>` +
+  `<label title="${esc(TEXT.easy.limitTip)}">${esc(TEXT.easy.within)} <input type="text" inputmode="decimal" class="dec" data-easy="limit" data-step="0.5" value="${easy.limit}"> %</label></div>`;
+$("#pd-calc-easy").innerHTML = easyControls();
+document.addEventListener("input", (ev) => {
+  const k = ev.target.dataset?.easy;
+  if (!k) return;
+  if (k === "on") easy.on = ev.target.checked;
+  else {
+    const v = nval(ev.target);
+    if (!(v >= 0)) return;
+    easy.limit = Math.min(v, 50);
+  }
+  document.querySelectorAll("[data-easy]").forEach((el) => {
+    if (el === ev.target) return;
+    if (el.dataset.easy === "on") el.checked = easy.on;
+    else el.value = easy.limit;
+  });
+  calcRatio();
+  document.querySelectorAll(".sell-form").forEach((f) => f.recalc?.());
+});
+
 // The round trip, in whole numbers on both sides of both orders:
 //   leg 1: I want q (bought)  / I have n (paid)
 //   leg 2: I want m (paid)    / I have s (bought), s <= q; what's left of q you keep.
 function roundTrip() {
   const c = $("#pd-calc");
-  return trip(pairInfo, c.mode.value, nval(c.buy), nval(c.sell), +c.amount.value);
+  return trip(pairInfo, c.mode.value, nval(c.buy), nval(c.sell), +c.amount.value, easyLimit());
 }
-function trip({ paid, bought, hi }, mode, buy, sell, amount) {
+// limit: make both orders easy to fill, within this much of their prices (null: keep the exact prices).
+function trip({ paid, bought, hi }, mode, buy, sell, amount, limit = null) {
   amount = Math.floor(amount + EPS);
   if (!(buy > 0 && sell > 0 && amount > 0)) return null;
   const r1 = paid === hi ? buy : 1 / buy;   // bought per paid, leg 1
@@ -895,8 +974,13 @@ function trip({ paid, bought, hi }, mode, buy, sell, amount) {
     q = Math.floor(amount * r1 + EPS);
     n = q > 0 ? Math.min(amount, Math.max(1, Math.ceil(q / r1 - EPS))) : amount;
   }
-  const m = q > 0 ? Math.floor(q * r2 + EPS) : 0;
-  const s = m > 0 ? Math.min(q, Math.ceil(m / r2 - EPS)) : 0;
+  if (q > 0) {
+    if (mode === "want") [q, n] = easyOrder(amount, 1 / r1, limit, [q, n]) ?? [q, n];
+    else [n, q] = easyOrder(amount, r1, limit, [n, q]) ?? [n, q];
+  }
+  let m = q > 0 ? Math.floor(q * r2 + EPS) : 0;
+  let s = m > 0 ? Math.min(q, Math.ceil(m / r2 - EPS)) : 0;
+  if (m > 0) [s, m] = easyOrder(q, r2, limit, [s, m]) ?? [s, m];
   const keep = q - s;
   const vp = ITEMS[paid]?.div, vb = ITEMS[bought]?.div;
   // What you keep counts for no more than this pair would pay for it: in thin pairs an item's general
@@ -904,15 +988,15 @@ function trip({ paid, bought, hi }, mode, buy, sell, amount) {
   const profitDiv = vp != null && vb != null ? (m - n) * vp + keep * Math.min(vb, r2 * vp) : null;
   const gp = ITEMS[paid]?.gold, gb = ITEMS[bought]?.gold;
   const gold = gp != null && gb != null ? gb * q + gp * m : null;
-  return { n, q, m, s, keep, profitDiv, gold, unspent: mode === "want" ? 0 : amount - n };
+  return { n, q, m, s, keep, profitDiv, gold, unspent: mode === "want" ? 0 : amount - n, fewer: mode === "want" ? amount - q : 0 };
 }
 
 // The smallest amount above `from` (up to 20 times it) whose round trip still makes a profit in whole numbers, or null.
-function amountThatPays(info, mode, buy, sell, from) {
+function amountThatPays(info, mode, buy, sell, from, limit = null) {
   from = Math.max(1, Math.floor(from));
   const to = Math.max(50, from * 20), step = Math.max(1, Math.floor((to - from) / 2000));
   for (let a = from + 1; a <= to; a += step) {
-    const t = trip(info, mode, buy, sell, a);
+    const t = trip(info, mode, buy, sell, a, limit);
     if (!t) return null;
     if (t.m >= 1 && t.profitDiv > EPS) return a;
   }
@@ -941,7 +1025,7 @@ function calcRatio() {
   // No profit at this amount: offer the next one that has it.
   const tryButton = () => {
     const c = $("#pd-calc"), mode = c.mode.value;
-    const a = amountThatPays(pairInfo, mode, nval(c.buy), nval(c.sell), +c.amount.value);
+    const a = amountThatPays(pairInfo, mode, nval(c.buy), nval(c.sell), +c.amount.value, easyLimit());
     return a ? ` <button type="button" class="btn small" data-try="${a}" title="${esc(C.tryTip)}">${esc(C.tryAmount(num(a), short(mode === "want" ? bought : paid)))}</button>` : "";
   };
   if (t.q < 1) return (out.innerHTML = `<p class="legs-note">${esc(C.zero(short(bought)))}${tryButton()}</p>`);
@@ -949,11 +1033,21 @@ function calcRatio() {
     `<div class="leg ${kind}"><span class="n">${i}</span><div><div class="leg-top"><span class="side">${esc(head)}</span>` +
     `<span>${esc(C.orderAt(ratio))}</span></div>${boxes}${note && `<div class="muted small">${esc(note)}</div>`}</div></div>`;
   let html = leg(1, "buy", C.buy(itemName(bought)), ratioText(t.q, t.n), tradeBoxes(t.q, bought, t.n, paid),
-    t.unspent ? C.unspent(num(t.unspent), short(paid)) : "");
+    [
+      lotNote(t.q, bought, t.n, paid),
+      t.unspent ? `${C.unspent(num(t.unspent), short(paid))}.` : "",
+      t.fewer ? TEXT.easy.fewer(`${num(t.fewer)} ${short(bought)}`) : "",
+    ].filter(Boolean).join(" "));
   if (t.m < 1) {
     html += `<p class="legs-note">${esc(C.zeroSell(short(paid)))}${tryButton()}</p>`;
   } else {
-    html += leg(2, "sell", C.sell(itemName(paid)), ratioText(t.m, t.s), tradeBoxes(t.m, paid, t.s, bought));
+    html += leg(2, "sell", C.sell(itemName(paid)), ratioText(t.m, t.s), tradeBoxes(t.m, paid, t.s, bought),
+      [lotNote(t.m, paid, t.s, bought), t.keep ? TEXT.easy.notListed(`${num(t.keep)} ${short(bought)}`) : ""].filter(Boolean).join(" "));
+    if (easy.on && t.profitDiv != null) {
+      const c = $("#pd-calc"), exact = trip(pairInfo, c.mode.value, nval(c.buy), nval(c.sell), +c.amount.value);
+      const diff = t.profitDiv - exact.profitDiv;
+      if (Math.abs(diff) >= 0.0005) html += `<p class="legs-note">${esc(TEXT.easy.versus(signed(diff, (x) => num(x, 3))))}</p>`;
+    }
     const kept = [];
     if (t.m !== t.n) kept.push(`<span class="${cls(t.m - t.n)}">${signed(t.m - t.n)} ${esc(short(paid))}</span>`);
     if (t.keep) kept.push(`<span class="pos">+${num(t.keep)} ${esc(short(bought))}</span>`);
@@ -1568,6 +1662,7 @@ function openSellRow(button, f) {
         <span title="${esc(F.sellRatioTip)}">${esc(F.sellRatio)}</span>
         <span><input name="rh" type="text" class="dec" inputmode="decimal" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.target))} given"> ${esc(short(f.target))}</span>
         <span>: <input name="rw" type="text" class="dec" inputmode="decimal" title="${esc(F.sellRatioTip)}" aria-label="ratio: ${esc(itemName(f.base))} wanted"> ${esc(short(f.base))}</span>
+        ${easyControls()}
         <div class="acts">
           <button type="submit" class="btn primary">${esc(F.sellSave)}</button>
           <button type="button" class="btn" data-cancel>${esc(F.cancel)}</button>
@@ -1585,19 +1680,34 @@ function openSellRow(button, f) {
     else [form.rw.value, form.rh.value] = [1, +(1 / per).toPrecision(3)];
   }
   // Fills "received" until you type in it yourself.
-  let ownReceived = false;
+  let ownReceived = false, ownQty = false;
+  form.qty.addEventListener("input", () => (ownQty = true));
   form.received.addEventListener("input", () => (ownReceived = form.received.value !== ""));
   const calc = () => {
     const out = $(".sell-calc .calc-out", tr);
-    const have = Math.floor(nval(form.qty) + EPS), rw = nval(form.rw), rh = nval(form.rh);
+    const have = Math.floor((ownQty ? nval(form.qty) : f.left) + EPS), rw = nval(form.rw), rh = nval(form.rh);
     if (!(have > 0 && rw > 0 && rh > 0)) return (out.innerHTML = "");
     const want = Math.floor((have * rw) / rh + EPS); // whole currency, rounded down
     if (want < 1) return (out.innerHTML = `<span class="muted">${esc(F.sellNone(short(f.target)))}</span>`);
-    out.innerHTML = tradeBoxes(want, f.base, have, f.target);
+    const picked = easyOrder(have, rw / rh, easyLimit(), [have, want]);
+    const [give, get] = picked ?? [have, want];
+    // The sale follows the order, but amounts you typed yourself stay: a button offers the order's instead.
+    if (!ownQty) form.qty.value = picked ? give : f.left;
+    if (!ownReceived) form.received.value = ownQty ? want : get;
+    const differs = picked && (nval(form.qty) !== give || nval(form.received) !== get);
+    const notes = [lotNote(get, f.base, give, f.target), give < have ? TEXT.easy.notListed(`${num(have - give)} ${short(f.target)}`) : ""];
+    out.innerHTML = tradeBoxes(get, f.base, give, f.target) + `<p class="muted">${esc(notes.filter(Boolean).join(" "))}</p>` +
+      (differs ? `<button type="button" class="btn small" data-use title="${esc(TEXT.easy.useTip)}">${esc(TEXT.easy.use(num(give), num(get)))}</button>` : "");
     bindCopy(out);
-    if (!ownReceived) form.received.value = want;
+    const use = $("[data-use]", out);
+    if (use) use.onclick = () => {
+      [form.qty.value, form.received.value] = [give, get];
+      ownQty = ownReceived = true;
+      use.remove();
+    };
   };
-  for (const n of ["qty", "rw", "rh"]) form[n].addEventListener("input", calc);
+  form.recalc = calc;
+  for (const n of ["qty", "received", "rw", "rh"]) form[n].addEventListener("input", calc);
   calc();
   form.received.focus();
   $("[data-cancel]", tr).onclick = () => tr.remove();
@@ -1637,6 +1747,7 @@ function openSplitRow(button, f) {
         <span>${esc(F.splitRest)}</span>
         <span class="rest-qty"></span>
         <span><input name="rest_spent" type="text" class="dec" inputmode="decimal" required title="${esc(F.splitRestTip)}"> ${esc(short(f.base))}</span>
+        ${easyControls()}
         <div class="acts">
           <button type="submit" class="btn primary">${esc(F.splitSave)}</button>
           <button type="button" class="btn" data-cancel>${esc(F.cancel)}</button>
@@ -1651,22 +1762,30 @@ function openSplitRow(button, f) {
   else [form.rw.value, form.rh.value] = [1, +(1 / own).toPrecision(4)];
   // The amounts follow the inputs until you type in them yourself.
   const typed = { spent: false, rest_spent: false };
+  let restQty = 0; // what the new flip buys: the rest, or a bit less to make it easy to fill
   for (const k of Object.keys(typed)) form[k].addEventListener("input", () => (typed[k] = form[k].value !== ""));
   const calc = () => {
     const out = $(".sell-calc .calc-out", tr);
     const filled = nval(form.qty), rw = nval(form.rw), rh = nval(form.rh);
-    const rest = f.qty - filled;
-    $(".rest-qty", tr).textContent = rest > 0 ? `${num(rest)} ${short(f.target)} ${F.sellFor}` : "–";
+    const rest = (restQty = f.qty - filled);
+    const showRest = () => ($(".rest-qty", tr).textContent = rest > 0 ? `${num(restQty)} ${short(f.target)} ${F.sellFor}` : "–");
+    showRest();
     if (!typed.spent) form.spent.value = filled > 0 ? whole(filled * own) : "";
     if (!(filled > 0 && rest > 0)) return (out.innerHTML = "");
-    if (!typed.rest_spent && rw > 0 && rh > 0) form.rest_spent.value = whole((rest * rw) / rh);
+    if (!typed.rest_spent && rw > 0 && rh > 0) {
+      const spent = whole((rest * rw) / rh);
+      [restQty, form.rest_spent.value] = easyOrder(Math.floor(rest + EPS), rw / rh, easyLimit(), [rest, spent]) ?? [rest, spent];
+      showRest();
+    }
     const restSpent = nval(form.rest_spent);
     // The new buy order: I want the rest of the item, I have the currency for it.
     out.innerHTML = restSpent > 0
-      ? `<p class="muted">${esc(F.splitOrder(ratioText(rest, restSpent)))}</p>${tradeBoxes(rest, f.target, restSpent, f.base)}`
+      ? `<p class="muted">${esc(F.splitOrder(ratioText(restQty, restSpent)))}</p>${tradeBoxes(restQty, f.target, restSpent, f.base)}` +
+        `<p class="muted">${esc([lotNote(restQty, f.target, restSpent, f.base, easy.on && !typed.rest_spent), restQty < rest ? TEXT.easy.leftOut(`${num(rest - restQty)} ${short(f.target)}`) : ""].filter(Boolean).join(" "))}</p>`
       : "";
     bindCopy(out);
   };
+  form.recalc = calc;
   for (const n of ["qty", "rw", "rh", "rest_spent"]) form[n].addEventListener("input", calc);
   calc();
   form.qty.focus();
@@ -1675,10 +1794,9 @@ function openSplitRow(button, f) {
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     try {
-      const rest = f.qty - nval(form.qty);
       await api(`/api/flips/${f.id}/split`, {
         method: "POST",
-        body: JSON.stringify({ qty: nbody(form.qty), spent: nbody(form.spent), rest_qty: rest, rest_spent: nbody(form.rest_spent) }),
+        body: JSON.stringify({ qty: nbody(form.qty), spent: nbody(form.spent), rest_qty: restQty, rest_spent: nbody(form.rest_spent) }),
       });
       loaders.flips();
     } catch (e) {
