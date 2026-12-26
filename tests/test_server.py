@@ -119,6 +119,16 @@ class PairsEndpointTest(unittest.TestCase):
         self.assertEqual(one["best_score"], everything["best_score"])
         self.assertLess(one["pairs"][0]["score"], one["best_score"])
 
+    def test_inflation(self):
+        empty = server.App(self.store, SimpleNamespace(league="none")).inflation({})
+        self.assertEqual((empty["rows"], empty["items"]), ([], {}))
+        # Everything here costs 1/10 div; one item at 5 div is listed.
+        dear = "Metadata/Items/Test/Dear"
+        self.store.save_hour("L", 7200, [(DIV, dear, 50, 10, 5, 5, None, None, None, None)])
+        res = self.app.inflation({"ago": ["24"]})
+        self.assertEqual([r["id"] for r in res["rows"]], [dear])
+        self.assertAlmostEqual(res["items"][dear]["div"], 5)
+
 
 class FlipEndpointsTest(unittest.TestCase):
     def setUp(self):

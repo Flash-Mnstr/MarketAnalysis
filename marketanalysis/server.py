@@ -55,6 +55,11 @@ class App:
         _p, val = self._pairs(key, 24, 0.0)  # value items on a stable 24h basis
         return analysis.triangles(self._rows(league, newest, hours), hours, min_vol, min_gap, val, max_gap)
 
+    @lru_cache(maxsize=8)
+    def _inflation(self, key, ago):
+        league, newest, _n = key
+        return analysis.inflation(self._rows(league, newest, ago + analysis.PERIOD), newest, ago)
+
     def names(self):
         return self.store.items()
 
@@ -152,6 +157,16 @@ class App:
             return {"items": {}}
         _p, val = self._pairs(key, 24, 0.0)
         return {"items": _items(self.names(), set(val), val)}
+
+    def inflation(self, q):
+        """Price changes in div of everything worth more than 1 div; `ago` = hours back to compare with."""
+        ago = _int(q, "ago", 24, analysis.PERIOD, 168)
+        key = self._key()
+        if not key[0] or not key[1]:
+            return {"rows": [], "now": None, "before": None, "hubs": {}, "items": {}}
+        res = self._inflation(key, ago)
+        val = {r["id"]: r["now"] for r in res["rows"]}
+        return {**res, "items": _items(self.names(), set(val), val)}
 
     # ---- stash value ---------------------------------------------------
     def stash_prices(self, _q):
@@ -379,6 +394,7 @@ def make_handler(app: App, port: int, local_only: bool):
         "/api/triangles": app.triangles,
         "/api/pair": app.pair,
         "/api/items": app.items,
+        "/api/inflation": app.inflation,
         "/api/flips": app.flips,
         "/api/stash/prices": app.stash_prices,
     }

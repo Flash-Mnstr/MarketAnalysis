@@ -16,6 +16,7 @@
     <button type="button" role="tab" data-tab="triangles" aria-selected="false"></button>
     <button type="button" role="tab" data-tab="flips" aria-selected="false"></button>
     <button type="button" role="tab" data-tab="stash" aria-selected="false"></button>
+    <button type="button" role="tab" data-tab="inflation" aria-selected="false"></button>
   </nav>
   <div class="status" id="status" aria-live="polite"></div>
   <button type="button" id="refresh" class="btn"></button>
@@ -199,11 +200,54 @@
       <details class="how"><summary data-text="how"></summary><div data-text="stash.how"></div></details>
     </div>
   </section>
+
+  <!-- Inflation: price change in div of everything worth more than 1 div -->
+  <section class="tab view" id="tab-inflation" hidden>
+    <div class="strip">
+      <label class="field"><span data-text="inflation.ago"></span> <select id="in-ago"></select></label>
+      <label class="field"><span data-text="inflation.category"></span> <select id="in-cat"></select></label>
+      <span class="count" id="in-count"></span>
+    </div>
+    <dl class="tally">
+      <div><dt data-text="inflation.median"></dt><dd id="in-median">–</dd></div>
+      <div><dt data-text="inflation.upDown"></dt><dd id="in-updown">–</dd></div>
+      <div><dt data-text="inflation.divEx"></dt><dd id="in-ex">–</dd></div>
+      <div><dt data-text="inflation.divC"></dt><dd id="in-c">–</dd></div>
+      <div><dt data-text="inflation.periods"></dt><dd id="in-periods" class="in-periods">–</dd></div>
+    </dl>
+    <div class="desk">
+      <div class="board">
+        <table class="data" id="in-table"><thead><tr></tr></thead><tbody></tbody></table>
+        <details class="how"><summary data-text="how"></summary><div data-text="inflation.how"></div></details>
+      </div>
+      <aside class="ticket">
+        <p id="in-pick" class="muted" data-text="inflation.pick"></p>
+        <div id="in-detail" hidden>
+          <div class="t-head">
+            <h2 id="in-title"></h2>
+            <div class="t-price"><span class="big" id="in-price"></span><span id="in-change"></span></div>
+            <div class="t-sub" id="in-sub"></div>
+          </div>
+          <div class="viz-root">
+            <div class="chart-legend" id="in-legend"></div>
+            <svg id="in-chart" class="chart" role="img"></svg>
+            <div class="muted small" data-text="inflation.chartVol"></div>
+            <svg id="in-vol" class="chart" role="img"></svg>
+            <div class="tooltip" id="in-tip" hidden></div>
+          </div>
+          <dl class="facts" id="in-facts"></dl>
+          <h3 class="in-points" data-text="inflation.points"></h3>
+          <table class="data" id="in-data"><thead><tr></tr></thead><tbody></tbody></table>
+        </div>
+      </aside>
+    </div>
+  </section>
 </main>
 
 <footer data-text="footer"></footer>
 <script src="/app.js"></script>
 <script src="/screenshot.js"></script>
 <script src="/stash.js"></script>
+<script src="/inflation.js"></script>
 </body>
 </html>

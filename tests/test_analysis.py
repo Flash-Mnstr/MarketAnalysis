@@ -192,5 +192,58 @@ class PairHistoryTest(unittest.TestCase):
         self.assertAlmostEqual(h[0]["vol"], 5)  # only the divine side, halved
 
 
+class InflationTest(unittest.TestCase):
+    def hour(self, h, price, units=10):
+        return [div_ex(h * H), div_chaos(h * H), row(DIV, Y, h * H, price * units, units)]
+
+    def run_hours(self, prices, ago=24, **kw):
+        rows = [r for h, p in prices.items() for r in self.hour(h, p, **kw)]
+        return analysis.inflation(rows, max(prices) * H, ago)
+
+    def test_compares_six_hour_averages(self):
+        res = self.run_hours({h: 2 if h < 15 else 3 for h in range(30)})
+        self.assertEqual((res["before"], res["now"]), ([0, 6 * H], [24 * H, 30 * H]))
+        [r] = res["rows"]
+        self.assertEqual(r["id"], Y)
+        self.assertAlmostEqual(r["change"], 0.5)
+        self.assertAlmostEqual(r["vol_h"], 30)
+        self.assertFalse(r["thin"])
+        self.assertEqual(len(r["series"]), 30)
+        self.assertEqual(r["series"][0], [0, 2, 20, True])
+        self.assertAlmostEqual(res["hubs"][EX]["now"], 300)
+        self.assertAlmostEqual(res["hubs"][C]["before"], 400)
+
+    def test_only_items_above_one_div(self):
+        self.assertEqual(self.run_hours({h: 1 for h in range(30)})["rows"], [])
+
+    def test_missing_hours_use_the_closest_period(self):
+        prices = {h: 2 for h in [*range(10), *range(40, 60)]}
+        self.assertEqual(self.run_hours(prices, ago=48)["before"], [4 * H, 10 * H])
+        # 24 h back is hour 35, in the gap: hour 42 is the closest with at least half its period stored.
+        self.assertEqual(self.run_hours(prices, ago=24)["before"], [40 * H, 43 * H])
+
+    def test_further_back_than_stored_uses_the_oldest_period(self):
+        self.assertEqual(self.run_hours({h: 2 for h in range(20)}, ago=168)["before"], [0, 6 * H])
+
+    def test_too_little_history(self):
+        res = self.run_hours({h: 2 for h in range(4)})
+        self.assertIsNone(res["before"])
+        self.assertIsNone(res["rows"][0]["change"])
+        self.assertFalse(res["rows"][0]["thin"])
+        self.assertEqual(analysis.inflation([], 0, 24)["rows"], [])
+
+    def test_few_sales_are_marked(self):
+        [r] = self.run_hours({h: 2 for h in range(30)}, units=1)["rows"]
+        self.assertTrue(r["thin"])
+        self.assertEqual(r["series"][0], [0, 2, 2, False])
+
+    def test_not_traded_lately_keeps_the_day_price_without_a_change(self):
+        rows = [r for h in range(30) for r in (self.hour(h, 2) if h < 20 else [div_ex(h * H)])]
+        [r] = analysis.inflation(rows, 29 * H, 24)["rows"]
+        self.assertAlmostEqual(r["now"], 2)
+        self.assertIsNone(r["change"])
+        self.assertTrue(r["thin"])
+
+
 if __name__ == "__main__":
     unittest.main()

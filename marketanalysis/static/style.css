@@ -378,3 +378,21 @@ input.from-shot { border-color: var(--div); box-shadow: 0 0 0 1px var(--div); }
 .fl-empty img { width: min(520px, 80vw); height: auto; border-radius: 4px; }
 .fl-empty figcaption { color: var(--mute); text-align: center; white-space: normal; }
 .fl-empty strong { display: block; font: 600 22px/1.3 var(--name); color: var(--text); }
+
+/* ---------- inflation ---------- */
+.tally .in-periods { font-size: 15px; font-weight: normal; line-height: 29px; }
+#in-table tr.thin td { opacity: 0.6; }
+svg.spark { display: block; width: 150px; height: 26px; }
+svg.spark .grid { stroke: var(--mute); stroke-dasharray: 3 3; opacity: 0.6; }
+svg.spark .line { stroke-width: 1.5; }
+.in-points { margin: 14px 0 4px; font-size: 15px; font-weight: 600; }
+#in-title img { width: 28px; height: 28px; }
+#in-data tr.thin td { opacity: 0.6; }
+#in-data th { position: static; background: none; }
+#in-chart .period { fill: var(--text); opacity: 0.06; }
+#in-chart .before { stroke: var(--mute); stroke-width: 1.5; stroke-dasharray: 5 4; }
+#in-chart .pt { fill: var(--series-1); }
+#in-chart .pt.few { fill: var(--panel); stroke: var(--mute); }
+.chart-legend .sw.dash.before { border-top-color: var(--mute); }
+.chart-legend .sw.period { height: 10px; background: var(--rule); }
+.chart-legend .sw.few { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--mute); }
