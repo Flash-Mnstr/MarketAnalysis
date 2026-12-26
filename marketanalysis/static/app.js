@@ -13,8 +13,8 @@ const TEXT = {
     "Prices: Grinding Gear Games' public currency exchange data, updated hourly. Item names: RePoE. Icons: poe.ninja. " +
     "Gold fees: poe2db. This tool only reads public data. It never touches the game.",
 
-  tabs: { spreads: "Opportunities", triangles: "Trade loops", flips: "My flips", stash: "Stash value" },
-  tabKeys: { spreads: "1", triangles: "2", flips: "3", stash: "4" },
+  tabs: { spreads: "Opportunities", triangles: "Trade loops", flips: "My flips", stash: "Stash value", inflation: "Inflation" },
+  tabKeys: { spreads: "1", triangles: "2", flips: "3", stash: "4", inflation: "5" },
 
   status: {
     league: (lg) => `${lg} league`,
@@ -368,6 +368,63 @@ const TEXT = {
     { label: "Value (div)" },
     { label: "Share", tip: "Part of the total value." },
   ],
+  inflation: {
+    ago: "Compare with",
+    agoHours: { 12: "12 h ago", 24: "24 h ago", 48: "48 h ago", 168: "as far back as stored" },
+    category: "Category",
+    median: "Typical price change",
+    upDown: "Went up / down",
+    divEx: "1 div buys (ex)",
+    divC: "1 div buys (c)",
+    periods: "Compared periods",
+    period: (from, to) => `${from}–${to}`,
+    versus: (now, before) => `${now} vs ${before}`,
+    noBefore: "not enough history yet",
+    count: (n) => `${n} items above 1 div`,
+    none: "Nothing worth more than 1 div here.",
+    pick: "Pick an item to see how its price moved.",
+    fromTo: (before, now) => `from ${before} to ${now} div`,
+    noChange: "no earlier price to compare with",
+    legendPrice: "Hourly price (div)",
+    legendBefore: "Price before",
+    legendPeriods: "Compared periods",
+    legendFew: "Hardly any sales that hour",
+    chartVol: "Traded per hour (div)",
+    ariaPrice: "Hourly price in Divine Orbs",
+    ariaVol: "Amount traded per hour in Divine Orbs",
+    tipPrice: "Price",
+    tipChange: "Against before",
+    tipVol: "Traded",
+    facts: { low: "Lowest hour", high: "Highest hour", vol: "Traded per hour", ex: "Change in ex", c: "Change in c", hours: "Hours traded" },
+    factTips: {
+      low: "Lowest hourly average, leaving out hours with hardly any sales.",
+      high: "Highest hourly average, leaving out hours with hardly any sales.",
+      ex: "The same price change, measured in Exalted Orbs instead of div.",
+      c: "The same price change, measured in Chaos Orbs instead of div.",
+      hours: "Stored hours in which it traded at all.",
+    },
+    points: "Data points",
+    thin: "Hardly traded: too few sales to trust the change, so not counted above",
+    how:
+      "Lists every item on the currency exchange that now costs more than 1 Divine Orb, with its price in div. " +
+      "Each price is the average over 6 hours of trades: the newest 6 hours, against 6 hours ending the chosen time earlier " +
+      "(or the closest hours stored). <b>Typical price change</b> is the median: half the listed items changed more, half less. " +
+      "It follows the category filter and leaves out items of which fewer than 10 were traded in either period. " +
+      "If most items go up while 1 div buys less ex and c, the Divine Orb itself is losing value; " +
+      "if 1 div still buys as much, the items really got dearer. " +
+      "Items that dropped below 1 div are no longer listed, which makes the typical change look slightly higher.",
+  },
+  inflationCols: [
+    { label: "Item", k: "name", cls: "l" },
+    { label: "Before (div)", k: "before", tip: "Average price over the earlier 6 hours." },
+    { label: "Now (div)", k: "now", tip: "Average price over the newest 6 hours, or the last 24 h if it didn't trade in those." },
+    { label: "Change", k: "change", tip: "Price now against before." },
+    { label: "Price per hour", cls: "l", tip: "Hourly average price between the two periods. The dashed line is the price before." },
+    { label: "Traded per hour (div)", k: "vol_h", tip: "Average over the newest 6 hours, valued in Divine Orbs." },
+  ],
+  inflationPointCols: [
+    { label: "Hour", cls: "l" }, "Price (div)", { label: "Against before", tip: "This hour's price against the price before." }, "Traded (div)",
+  ],
   flipCols: [
     { label: "Date", cls: "l" }, { label: "Trade", cls: "l" },
     { label: "Bought at", tip: "Ratio you bought at, as the exchange shows it: items bought : currency paid." },
@@ -541,11 +598,13 @@ function applyText() {
   headerRow($("#pd-table thead tr"), TEXT.pairCols);
   headerRow($("#fl-table thead tr"), TEXT.flipCols);
   headerRow($("#st-table thead tr"), TEXT.stashCols);
+  headerRow($("#in-table thead tr"), TEXT.inflationCols);
+  headerRow($("#in-data thead tr"), TEXT.inflationPointCols);
 }
 
 // ---------- tabs ------------------------------------------------------
 const loaders = {};
-const TAB_HASH = { spreads: "opportunities", triangles: "loops", flips: "flips", stash: "stash" };
+const TAB_HASH = { spreads: "opportunities", triangles: "loops", flips: "flips", stash: "stash", inflation: "inflation" };
 const OLD_HASH = { history: "spreads" }; // the old Price history tab now lives in Opportunities
 let activeTab = "spreads";
 const tabFromHash = () => {
@@ -1837,7 +1896,7 @@ $("#fl-form").addEventListener("submit", async (ev) => {
 });
 
 // ---------- keyboard ----------------------------------------------------
-// 1–4 tabs, / search, J/K or arrows through the pairs, L logs the ticket's flip. Not while typing.
+// 1–5 tabs, / search, J/K or arrows through the pairs, L logs the ticket's flip. Not while typing.
 document.addEventListener("keydown", (ev) => {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const el = document.activeElement;
@@ -1846,7 +1905,7 @@ document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") el.blur();
     return;
   }
-  const tab = { 1: "spreads", 2: "triangles", 3: "flips", 4: "stash" }[ev.key];
+  const tab = { 1: "spreads", 2: "triangles", 3: "flips", 4: "stash", 5: "inflation" }[ev.key];
   if (tab) return showTab(tab);
   if (activeTab !== "spreads") return;
   if (ev.key === "/") {

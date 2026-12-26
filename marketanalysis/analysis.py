@@ -17,6 +17,9 @@ from .sources import DIVINE, HUBS
 
 HOUR = 3600
 MAX_EDGE = 1.0  # an hour whose nearer extreme is >100% away has no usable edge
+PERIOD = 6  # hours averaged at each end of an inflation comparison: one hour alone is too noisy
+THIN_UNITS = 10  # items traded in a period below which its price says little
+SERIES_UNITS = 3  # the same for one hour's price
 
 
 def _aggregate(rows):
@@ -233,3 +236,79 @@ def pair_history(rows, hi_item: str, val: dict):
             "vol": (r["vol_a"] * val.get(r["a"], 0) + r["vol_b"] * val.get(r["b"], 0)) / 2,
         })
     return out
+
+
+def _comparison_hour(hours, newest: int, ago: int):
+    """End of the period to compare the newest one with: the stored hour closest to `ago` hours back.
+    Hours can be missing (the dashboard wasn't running), so periods that are at least half there win.
+    None if there's nothing older than the newest period."""
+    stored = set(hours)
+    span = lambda end: sum(end - k * HOUR in stored for k in range(PERIOD))
+    ends = [h for h in stored if h <= newest - PERIOD * HOUR]
+    # The oldest stored hours have no full period behind them, so "as far back as possible" isn't one of them.
+    target = max(newest - ago * HOUR, min(stored) + (PERIOD - 1) * HOUR)
+    return min(ends, key=lambda h: (span(h) < PERIOD / 2, abs(h - target)), default=None)
+
+
+def inflation(rows, newest: int, ago: int, min_price: float = 1.0):
+    """How prices in Divine Orbs changed, for every item now worth more than min_price div.
+
+    Compares the average price over the newest PERIOD hours with that over PERIOD hours ending about
+    `ago` hours earlier. An item that didn't trade in the newest period keeps its price of the last 24 h,
+    without a change. `thin` marks prices resting on fewer than THIN_UNITS items traded."""
+    by_hour = defaultdict(list)
+    for r in rows:
+        by_hour[r["hour"]].append(r)
+    if newest not in by_hour:
+        return {"rows": [], "now": None, "before": None, "hubs": {}}
+
+    def period(end, hours=PERIOD):
+        found = [h for h in range(end - (hours - 1) * HOUR, end + 1, HOUR) if h in by_hour]
+        pairs = _aggregate(r for h in found for r in by_hour[h])
+        return [found[0], found[-1] + HOUR], len(found), pairs, *value_items_vol(pairs)
+
+    span, n_hours, pairs, val, vol = period(newest)
+    day = period(newest, 24)[3]
+    end = _comparison_hour(by_hour, newest, ago)
+    old_span, _n, _p, old_val, old_vol = period(end) if end is not None else (None, 0, {}, {}, {})
+
+    def units_traded(pairs):  # item -> units traded, all markets
+        out = defaultdict(float)
+        for (a, b), rs in pairs.items():
+            out[a] += sum(r["vol_a"] for r in rs)
+            out[b] += sum(r["vol_b"] for r in rs)
+        return out
+
+    traded = units_traded(pairs)
+
+    price = {**day, **val}
+    ids = [i for i, v in price.items() if v > min_price and i not in HUBS]
+    series = {i: [] for i in ids}
+    for h in sorted(by_hour):
+        if old_span and h < old_span[0]:
+            continue
+        hour_pairs = _aggregate(by_hour[h])
+        hv, hvol = value_items_vol(hour_pairs)
+        n = units_traded(hour_pairs)
+        for i in ids:
+            if i in hv:  # [hour, price, div traded, enough sold to trust the price]
+                series[i].append([h, hv[i], n[i] * hv[i], hvol[i] / hv[i] >= SERIES_UNITS])
+
+    units = lambda i, va, vo: vo[i] / va[i] if i in va else 0.0
+    change = lambda i: val[i] / old_val[i] - 1 if i in val and i in old_val else None
+    return {
+        "rows": [{
+            "id": i,
+            "now": price[i],
+            "before": old_val.get(i),
+            "change": change(i),
+            "vol_h": traded[i] * price[i] / n_hours,
+            "thin": units(i, val, vol) < THIN_UNITS or (end is not None and units(i, old_val, old_vol) < THIN_UNITS),
+            "series": series[i],
+        } for i in ids],
+        "now": span,
+        "before": old_span,
+        # What one Divine Orb buys: tells dearer items apart from a weaker Divine.
+        "hubs": {h: {"now": 1 / val[h], "before": 1 / old_val[h] if h in old_val else None}
+                 for h in HUBS if h != DIVINE and h in val},
+    }
